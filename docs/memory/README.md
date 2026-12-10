@@ -37,3 +37,5 @@ line here for each new memory. `CLAUDE.md` has the rules for writing one.
 - [[sandbox-hides-live-nvim-sockets|Sandbox hides live nvim sockets]] — inside the Bash sandbox every nvim socket says E247 connection refused and ps is blocked, so live nvims look stale; probe with the sandbox off.
 - [[claude-mod-authoring-traps|Claude mod authoring traps]] — `$` only to top-level functions or the module won't load; the kit strips refusal causes; prompt.fill insert glues; read the TUI via tmux capture-pane; claude --debug times every $ call.
 - [[plenary-timeout-prints-nothing|Plenary timeout prints nothing]] — a spec past the 50 s per-file timeout prints only its Testing: header, no Fail line; stop LSP retry loops on an error reply.
+- [[plenary-quit-in-spec-passes|A :quit inside a spec passes the lane]] — code under test that quits ends the plenary child with status 0 and the file counts as passing; make the quit refuse (modified hidden buffer → E37) and assert v:errmsg.
+- [[nvim-tmux-probe|Nvim tmux probe]] — drive a real nvim TUI through a private tmux server (send-keys -l, capture-pane -p, scratch XDG state/cache); no reader thread, simpler than the pty recipe.
