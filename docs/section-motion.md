@@ -60,7 +60,7 @@ closures fall out for free — `xs.map(x => x + 1)` has no name to capture, so `
 does not stop inside it.
 
 Covers c, cpp, lua, javascript, typescript and tsx (via `; inherits: ecma`),
-python, go, rust, zig, bash, vim and starlark.
+python, go, rust, zig, bash, vim, starlark and lean.
 
 The captures alone are not enough. `cpp/locals.scm` has no pattern for a method
 *defined* inline in a class — those parse as `function_definition`, while its

@@ -11,8 +11,9 @@ job is editing. The proof-assistant side is there and stays out of the way.
 | --- | --- |
 | Filetype | Neovim detects `.lean` as `filetype=lean` on its own, and ships nothing else for it: no ftplugin, no syntax file, no indent. `lakefile.toml` is `toml` and gets `taplo`; `lean-toolchain` has no filetype. |
 | Everything else | [lean.nvim](https://github.com/Julian/lean.nvim), in `lua/plugins/lean.lua`, pinned in `lazy-lock.json` and loaded when a `*.lean` file is opened. See [below](#why-one-plugin-and-not-three-table-rows). |
-| Comments, shiftwidth, indent | The plugin's ftplugin and indent files: `commentstring=-- %s` (so `gcc` works), 2-space indent, and an indent expression written for Lean. |
-| Highlighting | The plugin's syntax file, with the server's semantic tokens over it once it attaches. |
+| Comments, shiftwidth, indent | The plugin's ftplugin and indent files: `commentstring=-- %s` (so `gcc` works), 2-space indent, and an indent expression written for Lean. Indentation is the one thing the parser is not used for. |
+| Highlighting | The `lean` treesitter parser, with the server's semantic tokens over it once it attaches and the plugin's syntax file still loaded beneath it. The parser is [on trial](#tree-sitter-grammar-on-trial). |
+| Folds, `]]` / `[[`, context header, block guides | The same parser, through the shared FileType handler in `lua/plugins/treesitter.lua`. They work as far into a file as the grammar gets. |
 | Language server | `leanls`: `lake serve` inside a Lake project, `lean --server` for a file outside one. Completion, hover, `gd`, references, inlay hints (`<leader>uh`) and diagnostics. See [below](#the-server-row). |
 | Unicode input | Type `\to` in insert mode and the next non-abbreviation character turns it into `→`. `\\` in normal mode shows how to type the character under the cursor. |
 | Goal view | Closed until asked for. `\i` opens the plugin's side window with the goal or expected type at the cursor; `\i` again closes it. |
@@ -71,6 +72,77 @@ matches the compiler that builds the project.
 - **Inlay hints on by default**, also the plugin's default. They are opt-in in
   every other filetype here, so `lua/plugins/lean.lua` turns the plugin's
   switch off and `<leader>uh` toggles them as usual.
+
+## Tree-sitter grammar (on trial)
+
+nvim-treesitter's registry has no Lean parser. The one here is
+[tree-sitter-lean](https://github.com/Julian/tree-sitter-lean), registered
+out-of-tree in `lua/plugins/treesitter.lua` the way `fga` is and pinned in
+`parser-revisions.lua`. Unlike `fga`, its queries are not vendored: the
+registration's `queries` field has the installer copy the grammar's own
+highlight, fold, locals, indent and injection queries out of the pinned
+tarball, so grammar and queries are always one revision.
+`queries/lean/context.scm` is the only Lean query file in this repo, because
+the grammar ships none for the context header.
+
+It is on trial because it parses a subset of Lean, by design: Lean's syntax is
+extensible at runtime and a static grammar cannot follow it.
+
+### What was measured
+
+At the pinned revision:
+
+- It loads, all its queries compile, and the largest standard-library file
+  (about 490 KB) parses in under 200 ms.
+- Of 28 small programs covering everyday constructs, all accepted by Lean, 23
+  parse with no error. The five that do not use `if` without `else` inside a
+  `do` block, `try` / `catch`, `let pat := e | alt`, and `open … in`.
+- On Lake's own source, 39% of files parse with no error node.
+- A failure is not contained. A 100-line program parsed properly for its first
+  ten declarations; an `if` without `else` in the eleventh turned the rest of
+  the file, the valid twelfth declaration included, into fragments.
+
+### What that means in a buffer
+
+| | In the part the grammar parsed | After the first construct it cannot parse |
+| --- | --- | --- |
+| Highlighting | Keywords, declaration names, types, strings, comments | Most tokens keep a colour, but declaration names lose theirs and a later `def` can be read as a plain identifier. With the server attached, its semantic tokens cover most of this. |
+| Folds | Each `def`, `structure`, `inductive`, `match`, `do` block | None, apart from stray inner blocks |
+| `]]` / `[[` | One stop per top-level declaration | No stops: `]]` runs to the last line |
+| Context header | The enclosing declaration's first line | Nothing |
+
+### What it is not used for
+
+- **Indentation.** Every other filetype in the shared handler gets
+  nvim-treesitter's indent expression. Lean keeps lean.nvim's, through a
+  `false` entry in that handler's override table: the plugin's is written for
+  the language, and the grammar's indent query is a short list that stops
+  answering inside a region it failed to parse.
+
+  Keeping the expression was not enough on its own. It decides by reading the
+  regex syntax groups at the cursor (inside a bracket, a comment, a
+  declaration's arguments), and starting the treesitter highlighter switches
+  regex syntax off. The expression still ran and answered each of those "no":
+  the line after an opening `[` came back at column 0. So the handler sets
+  `syntax` again for Lean after the highlighter starts, and the plugin's
+  syntax file stays loaded underneath. Treesitter captures outrank syntax
+  groups, so the colours are the parser's wherever it has an opinion.
+- **Declaration rules.** `config.decl_rules` underlines the row above every
+  named child of the tree root. When this grammar gives up on a file the root
+  itself becomes an error node and its children are pieces of function bodies,
+  so the rules were drawn inside functions. `lean` is in that module's excluded
+  filetypes, clean files included.
+
+### Removing it
+
+The grammar is one commit. Two steps, in this order:
+
+1. `:TSUninstall lean`, while the grammar is still registered. After the
+   revert nvim-treesitter no longer knows the name and refuses it, and the
+   parser, its revision stamp and the copied queries stay in the data dir.
+2. `git revert` that commit. It takes out the pin, the registration, the
+   FileType entry, `queries/lean/`, the declaration-rule exclusion, the tests
+   and this section, and leaves highlighting to the plugin's syntax file.
 
 ## The server row
 
@@ -190,6 +262,15 @@ plugin runs rather than a binary name Neovim can check first.
 
 ## Tests
 
+- `tests/spec/e2e/treesitter_spec.lua` (`make test-e2e`), the `lean` block: a
+  program the grammar parses has no error nodes, folds, gives `]]` one stop per
+  declaration and names the enclosing definition for the context header;
+  indents still come out the way lean.nvim computes them; no declaration rules
+  are painted; and
+  a file the grammar cannot parse still highlights and raises nothing from the
+  section motion, block guides or declaration rules.
+- `tests/spec/unit/ts_pinned_spec.lua` (`make test-unit`): an out-of-tree
+  registration keeps its `queries` field.
 - `tests/spec/e2e/lean_spec.lua` (`make test-e2e`): the plugin loads on a Lean
   buffer and its ftplugin was not shut out; the goal view stays closed, has no
   whitespace markers and is closed before a session save, as is the stderr

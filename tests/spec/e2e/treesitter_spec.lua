@@ -509,6 +509,207 @@ describe("e2e: treesitter", function()
     end)
   end)
 
+  -- Lean 4 through the out-of-tree tree-sitter-lean grammar. The grammar is on
+  -- trial (docs/lean.md): it parses a subset of Lean, and where it fails it
+  -- loses the structure of the rest of the file. So this block pins two things
+  -- separately — what the grammar buys on a file it parses, and that a file it
+  -- cannot parse is still a usable buffer.
+  --
+  -- The elan bin dir is stripped from PATH for the block: these are parser
+  -- examples and must not start a real `lake serve` behind them.
+  describe("lean", function()
+    local CLEAN = {
+      "structure Point where", -- 0
+      "  x : Nat", -- 1
+      "  y : Nat := 0", -- 2
+      "  deriving Repr", -- 3
+      "", -- 4
+      "def norm (p : Point) : Nat :=", -- 5
+      "  match p.x with", -- 6
+      "  | 0 => p.y", -- 7
+      "  | k + 1 => k + p.y", -- 8
+      "", -- 9
+      "def main : IO Unit := do", -- 10
+      "  let s ← IO.getStdin", -- 11
+      "  let l ← s.getLine", -- 12
+      "  IO.println l", -- 13
+    }
+    -- Valid Lean that the grammar does not cover: an `if` with no `else`
+    -- inside a `do` block.
+    local BROKEN = {
+      "def first (n : Nat) : Nat :=", -- 0
+      "  n + 1", -- 1
+      "", -- 2
+      "def greet (b : Bool) : IO Unit := do", -- 3
+      "  if b then", -- 4
+      '    IO.println "y"', -- 5
+      '  IO.println "done"', -- 6
+      "", -- 7
+      "def last (n : Nat) : Nat :=", -- 8
+      "  n + 2", -- 9
+    }
+
+    local bufnr, prev_path
+
+    before_each(function()
+      prev_path = vim.env.PATH
+      local kept = {}
+      for _, dir in ipairs(vim.split(prev_path, ":", { plain = true })) do
+        if not dir:find(".elan", 1, true) then
+          kept[#kept + 1] = dir
+        end
+      end
+      vim.env.PATH = table.concat(kept, ":")
+    end)
+
+    after_each(function()
+      vim.env.PATH = prev_path
+    end)
+
+    local function open_lean(lines)
+      local repo = git_fixture.repo({
+        commits = {
+          { files = { ["Main.lean"] = table.concat(lines, "\n") .. "\n" } },
+          message = "init",
+        },
+      })
+      local canonical = vim.uv.fs_realpath(repo) or repo
+      vim.fn.chdir(canonical)
+      vim.cmd("edit " .. canonical .. "/Main.lean")
+      bufnr = vim.api.nvim_get_current_buf()
+      wait.wait_for(function()
+        return vim.treesitter.highlighter.active[bufnr] ~= nil
+      end, 5000, "treesitter highlighter never attached to the Lean buffer")
+      return vim.treesitter.get_parser(bufnr):parse(true)[1]:root()
+    end
+
+    local function captures_at(row, col)
+      local names = {}
+      for _, c in ipairs(vim.treesitter.get_captures_at_pos(bufnr, row, col)) do
+        names[c.capture] = true
+      end
+      return names
+    end
+
+    it("parses a program with the lean grammar, without error nodes", function()
+      local root = open_lean(CLEAN)
+      assert.are.equal("lean", vim.bo[bufnr].filetype)
+      assert.are.equal("lean", vim.treesitter.get_parser(bufnr):lang())
+      assert.is_false(root:has_error(), "grammar produced ERROR nodes for the clean sample")
+      assert.is_true(captures_at(5, 4)["function"] == true, "`norm` should be @function")
+    end)
+
+    it("folds a structure and a def", function()
+      open_lean(CLEAN)
+      vim.api.nvim_set_current_buf(bufnr)
+      assert.are.equal("v:lua.vim.treesitter.foldexpr()", vim.wo.foldexpr)
+      assert.are.equal(">1", vim.treesitter.foldexpr(1), "`structure Point` opens a fold")
+      assert.are.equal(">1", vim.treesitter.foldexpr(6), "`def norm` opens a fold")
+      -- Line 10, between the two defs. (Not line 5: the grammar ends a
+      -- structure that has a `deriving` clause at the start of the next
+      -- declaration, so that fold runs through the blank line after it.)
+      assert.are.equal(
+        "0",
+        vim.treesitter.foldexpr(10),
+        "the blank line between defs is not folded"
+      )
+    end)
+
+    -- `]]` / `[[` (config.ts_sections) start from the grammar's locals query,
+    -- which marks only def-like names as functions — but the motion then stops
+    -- at every node of the type those resolve to, and this grammar wraps each
+    -- top-level command in the same `declaration` node. So the structure is a
+    -- stop too, which is what you want from a section motion in Lean.
+    it("gives ]] one stop per top-level declaration", function()
+      open_lean(CLEAN)
+      local rows = {}
+      for _, t in ipairs(require("config.ts_sections").targets(bufnr)) do
+        rows[#rows + 1] = t.row
+      end
+      assert.are.same({ 0, 5, 10 }, rows)
+    end)
+
+    -- queries/lean/context.scm is the one query file vendored here: the grammar
+    -- ships none for nvim-treesitter-context.
+    it("names the enclosing definition for the context header", function()
+      local root = open_lean(CLEAN)
+      local query = vim.treesitter.query.get("lean", "context")
+      assert.is_not_nil(query, "no context query for lean")
+      local innermost
+      for id, node in query:iter_captures(root, bufnr, 0, -1) do
+        local s, _, e = node:range()
+        if query.captures[id] == "context" and s <= 7 and e >= 7 then
+          if not innermost or s >= innermost then
+            innermost = s
+          end
+        end
+      end
+      assert.are.equal(5, innermost, "row 7 sits inside `def norm`, which starts on row 5")
+    end)
+
+    -- Every other filetype in this handler gets nvim-treesitter's indent. Lean
+    -- keeps lean.nvim's: it is written for the language, and the grammar's
+    -- 23-line indent query stops answering inside a region it failed to parse.
+    --
+    -- Keeping the option string is not enough, which is why this asks for
+    -- indents rather than comparing strings. lean.nvim's expression decides by
+    -- reading the REGEX syntax groups under the cursor (is this inside a
+    -- bracket, a comment, a declaration's arguments), and starting the
+    -- treesitter highlighter switches regex syntax off. With it off every one
+    -- of those questions answers "no": the line after an opening `[` came back
+    -- at column 0 and the line after an indented comment at column 4.
+    it("still indents the way lean.nvim does", function()
+      open_lean({
+        "def xs : List Nat := [", -- 0
+        "", -- 1: continuing the list
+        "]", -- 2
+        "", -- 3
+        "def f : Nat :=", -- 4
+        "  -- copied from the paper", -- 5
+        "", -- 6: the body, after its comment
+      })
+      assert.are.equal("v:lua.require('lean.indent').indentexpr()", vim.bo[bufnr].indentexpr)
+      local function indent(lnum)
+        return vim.api.nvim_buf_call(bufnr, function()
+          return require("lean.indent").indentexpr(lnum)
+        end)
+      end
+      assert.are.equal(2, indent(2), "the line after an opening bracket")
+      assert.are.equal(2, indent(7), "the line after an indented comment")
+    end)
+
+    it("leaves a file the grammar cannot parse usable", function()
+      local root = open_lean(BROKEN)
+      assert.is_true(
+        root:has_error(),
+        "the grammar now parses `if` without `else` in a do block; pick another gap or drop this example"
+      )
+      assert.is_true(next(captures_at(0, 0)) ~= nil, "no highlighting on the first line")
+
+      local ok, targets = pcall(require("config.ts_sections").targets, bufnr)
+      assert.is_true(ok, "ts_sections raised: " .. tostring(targets))
+      local ok_blocks, blocks = pcall(require("config.block_guides").blocks_for, bufnr)
+      assert.is_true(ok_blocks, "block_guides raised: " .. tostring(blocks))
+      local ok_rules, rules = pcall(require("config.decl_rules").rows_for, bufnr)
+      assert.is_true(ok_rules, "decl_rules raised: " .. tostring(rules))
+    end)
+
+    -- config.decl_rules underlines the row above every named child of the tree
+    -- root. When this grammar gives up on a file the root itself becomes an
+    -- error node and its children are fragments of function bodies, so on a
+    -- real 100-line program the rules landed inside `loop` and `main`. They
+    -- are off for Lean altogether, clean files included: a rule that is only
+    -- sometimes in the right place is worse than none.
+    it("draws no declaration rules in a Lean buffer", function()
+      open_lean(CLEAN)
+      local decl_rules = require("config.decl_rules")
+      assert.are.same({ 4, 9 }, decl_rules.rows_for(bufnr), "the sample has two rule-worthy rows")
+      decl_rules.paint(bufnr)
+      local ns = vim.api.nvim_get_namespaces().decl_rules
+      assert.are.same({}, vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {}))
+    end)
+  end)
+
   it("treats fga.mod (the module manifest) as an fga buffer", function()
     local repo = git_fixture.repo({
       commits = {

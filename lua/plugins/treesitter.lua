@@ -26,13 +26,21 @@ return {
       -- Grammars nvim-treesitter's registry does not carry, registered on the
       -- same TSUpdate seam before the pins are applied (revision comes from the
       -- pin file like everyone else's; see config.ts_pinned). Their queries
-      -- live in queries/fga/ etc. — the config dir is first on the runtimepath,
-      -- so those are the base queries and the installer never has to copy any.
+      -- come one of two ways. Vendored in queries/<lang>/ (fga): the config dir
+      -- is first on the runtimepath, so those are the base queries and the
+      -- installer has nothing to copy. Or copied by the installer out of the
+      -- pinned tarball, when the entry names the grammar's own `queries`
+      -- directory (lean).
       local out_of_tree = {
         -- OpenFGA authorization models (.fga, fga.mod). Upstream's own
         -- highlights use a `#is-not? local` predicate core Neovim lacks, which
         -- is why queries/fga/highlights.scm is a vendored, adapted copy.
         fga = { url = "https://github.com/matoous/tree-sitter-fga" },
+        -- Lean 4, on trial (docs/lean.md). `queries` has the installer copy
+        -- the grammar's own highlights/folds/locals/injections out of the
+        -- pinned tarball into the data dir, so nothing but context.scm is
+        -- vendored in queries/lean/ and the two always match one revision.
+        lean = { url = "https://github.com/Julian/tree-sitter-lean", queries = "queries" },
       }
       require("config.ts_pinned").setup(revisions, out_of_tree)
       require("nvim-treesitter").install(vim.tbl_keys(revisions))
@@ -89,6 +97,7 @@ return {
         "c",
         "cpp",
         "zig",
+        "lean",
         "lua",
         "vim",
         "help",
@@ -112,12 +121,27 @@ return {
         "starlark",
       }
 
-      -- Per-filetype 'indentexpr' overrides that wrap nvim-treesitter's own.
-      -- The one entry hands fga comment lines back to autoindent (see
-      -- config.fga_indent); every other filetype uses the plugin's directly.
+      -- Per-filetype 'indentexpr' overrides, for filetypes that should not
+      -- get nvim-treesitter's own. fga wraps it, handing comment lines back to
+      -- autoindent (see config.fga_indent). `false` means "set nothing": Lean
+      -- keeps the expression lean.nvim's indent plugin already put on the
+      -- buffer, which is written for the language, where the grammar's indent
+      -- query is a short list that stops answering inside any region it failed
+      -- to parse. Every other filetype uses nvim-treesitter's directly.
       local indentexpr_override = {
         fga = "v:lua.require'config.fga_indent'.indentexpr()",
+        lean = false,
       }
+
+      -- Filetypes whose regex syntax stays loaded UNDER the treesitter
+      -- highlighter. Starting the highlighter switches regex syntax off, which
+      -- is normally the point — but lean.nvim's indent expression (kept above)
+      -- decides by reading the regex syntax groups at the cursor: inside a
+      -- bracket, a comment, a declaration's arguments. With them gone it still
+      -- ran, and answered every one of those "no": the line after an opening
+      -- `[` came back at column 0. Treesitter captures outrank syntax groups,
+      -- so the colours are still the parser's wherever it has an opinion.
+      local keep_regex_syntax = { lean = true }
 
       vim.api.nvim_create_autocmd("FileType", {
         pattern = ft_pattern,
@@ -144,10 +168,16 @@ return {
           local ok = vim.treesitter.highlighter.active[args.buf] ~= nil
             or pcall(vim.treesitter.start, args.buf)
           if ok then
+            if keep_regex_syntax[args.match] then
+              vim.bo[args.buf].syntax = args.match
+            end
             vim.wo.foldmethod = "expr"
             vim.wo.foldexpr = "v:lua.vim.treesitter.foldexpr()"
-            vim.bo[args.buf].indentexpr = indentexpr_override[args.match]
-              or "v:lua.require'nvim-treesitter'.indentexpr()"
+            local indentexpr = indentexpr_override[args.match]
+            if indentexpr ~= false then
+              vim.bo[args.buf].indentexpr = indentexpr
+                or "v:lua.require'nvim-treesitter'.indentexpr()"
+            end
             -- `]]` / `[[` as a syntax-tree section motion. Wired here rather
             -- than per-ftplugin so it inherits the large-file guard above and
             -- only ever runs on a buffer whose parser actually started; running

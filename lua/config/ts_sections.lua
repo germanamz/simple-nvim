@@ -17,7 +17,7 @@
 --      identifier, which is what makes anonymous inline closures
 --      (`xs.map(x => x + 1)`) fall out for free — they have no name to capture.
 --      Covers c, cpp, lua, javascript, typescript/tsx (via `; inherits: ecma`),
---      python, go, rust, zig, bash, vim, starlark.
+--      python, go, rust, zig, bash, vim, starlark, lean.
 --
 --   2. Languages whose locals query has no function captures at all (hcl,
 --      terraform, sql, css, json, yaml, graphql, fga, toml, html, git_config,

@@ -110,6 +110,23 @@ describe("config.ts_pinned out-of-tree parsers", function()
     assert.are.equal("new-lua", parsers.lua.install_info.revision)
   end)
 
+  -- An out-of-tree entry may carry more than a url. `queries` tells the
+  -- installer to copy the grammar's own query files out of the pinned tarball,
+  -- which is how tree-sitter-lean's highlights/folds/locals arrive without
+  -- being vendored here — so the field has to survive registration.
+  it("keeps an out-of-tree entry's other install fields", function()
+    local parsers = {}
+    package.loaded["nvim-treesitter.parsers"] = parsers
+    local url = "https://github.com/Julian/tree-sitter-lean"
+
+    M.apply({ lean = "lean-rev" }, { lean = { url = url, queries = "queries" } })
+
+    assert.are.same(
+      { url = url, queries = "queries", revision = "lean-rev" },
+      parsers.lean.install_info
+    )
+  end)
+
   it("does not register an out-of-tree parser that has no pin", function()
     -- The pin file is the single source of truth for WHICH parsers get
     -- installed; a url with no revision must not sneak a parser in unpinned.

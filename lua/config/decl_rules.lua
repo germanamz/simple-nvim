@@ -33,6 +33,14 @@ local HL = "DeclRule"
 -- Filetypes whose top-level children are prose, not declarations — every
 -- section or paragraph would otherwise get a rule. Mirrors block_guides'
 -- exclusion list, for the same reason.
+--
+-- lean is here for a different one. Its grammar (out-of-tree, on trial; see
+-- docs/lean.md) covers a subset of the language, and when it gives up on a file
+-- the tree's ROOT becomes an error node whose children are fragments of
+-- function bodies — "any named child of the root" then means rules drawn
+-- through the middle of functions. Off for the whole filetype rather than only
+-- for failed parses: a rule that is right in one file and wrong in the next
+-- reads as noise in both.
 local EXCLUDED_FT = {
   [""] = true,
   markdown = true,
@@ -40,6 +48,7 @@ local EXCLUDED_FT = {
   help = true,
   text = true,
   gitcommit = true,
+  lean = true,
 }
 
 local enabled = true

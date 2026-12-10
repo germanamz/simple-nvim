@@ -24,6 +24,10 @@
 -- registry at all: lua/plugins/treesitter.lua registers it out-of-tree through
 -- config.ts_pinned, and its queries are vendored in queries/fga/. The pin here
 -- is what makes it installable; a url without a pin registers nothing.
+-- `lean` (Julian/tree-sitter-lean) is out-of-tree the same way, and on trial:
+-- it covers a subset of Lean 4. Unlike fga, its queries are not vendored — the
+-- registration asks the installer to copy the grammar's own out of this same
+-- pinned tarball, so grammar and queries cannot drift apart. See docs/lean.md.
 return {
   markdown = "f969cd3ae3f9fbd4e43205431d0ae286014c05b5",
   markdown_inline = "f969cd3ae3f9fbd4e43205431d0ae286014c05b5",
@@ -60,5 +64,6 @@ return {
   hcl = "64ad62785d442eb4d45df3a1764962dafd5bc98b",
   terraform = "64ad62785d442eb4d45df3a1764962dafd5bc98b",
   fga = "ce72d1c484ba133a18e966d67be66bce85695451",
+  lean = "eb87b4b1387e7962652075f5d1506119a8dfdea4",
   starlark = "a453dbf3ba433db0e5ec621a38a7e59d72e4dc69",
 }
