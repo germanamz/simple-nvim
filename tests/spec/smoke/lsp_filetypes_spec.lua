@@ -91,6 +91,75 @@ describe("smoke: language server filetype ownership", function()
     end
   end)
 
+  -- Lean 4: the server's config is split across two owners. lean.nvim ships the
+  -- half that knows Lean (command, root detection, handlers, on_init) as
+  -- `lsp/leanls.lua` on ITS runtimepath entry; the `leanls` row in
+  -- lua/plugins/lsp.lua adds this config's half (completion capabilities, the
+  -- shared keymaps). Neovim merges the two by replacement and caches the result,
+  -- and the plugin is lazy — so each example below is a way the merge has
+  -- already gone wrong once. See docs/lean.md.
+  --
+  -- ORDER MATTERS in this block: the examples share one nvim, and the third one
+  -- needs lean.nvim to be still unloaded when it starts.
+  describe("lean", function()
+    local function watches(server)
+      return vim.lsp.config[server].capabilities.workspace.didChangeWatchedFiles.dynamicRegistration
+    end
+
+    it("enables leanls as the sole owner of lean", function()
+      assert.are.same({ "lean" }, filetypes("leanls"))
+      assert.is_not_nil(vim.lsp._enabled_configs["leanls"], "leanls is registered but not enabled")
+      for name in pairs(vim.lsp._enabled_configs) do
+        if name ~= "leanls" then
+          assert.is_nil(set_of(name)["lean"], name .. " also claims lean")
+        end
+      end
+    end)
+
+    -- Every other server has file watching turned off (the loop in lsp.lua says
+    -- why). Lean is the exception: the server learns that an imported module
+    -- changed, and that `lake build` rewrote its reference data, only through
+    -- watched-file events — without them a file goes on showing errors against
+    -- a version of its import that no longer exists.
+    it("keeps file watching on for leanls, and off for the rest", function()
+      assert.is_true(watches("leanls"))
+      assert.is_false(watches("zls"))
+    end)
+
+    -- Neovim resolves EVERY enabled config on each FileType event and caches
+    -- it. Open a Lua file first and `leanls` is resolved while lean.nvim is
+    -- still off the runtimepath: a config with filetypes and capabilities but
+    -- no `cmd`. What saves the Lean file opened next is that lean.nvim calls
+    -- vim.lsp.enable("leanls") as it loads, and enabling discards the cached
+    -- resolution. Nothing in this config does that, so this fails the day the
+    -- plugin stops enabling its own server (its `lsp.enable = false` setting,
+    -- say) and the row has to start doing it instead.
+    it("picks up the plugin's half even when it was resolved before the plugin loaded", function()
+      assert.is_nil(
+        package.loaded["lean"],
+        "lean.nvim is already loaded; this example must run before any that loads it"
+      )
+      assert.is_nil(vim.lsp.config.leanls.cmd, "leanls has a cmd without lean.nvim; who set it?")
+      require("lazy").load({ plugins = { "lean.nvim" } })
+      assert.is_function(vim.lsp.config.leanls.cmd, "leanls kept its stale, cmd-less resolution")
+    end)
+
+    -- The plugin's on_init is what marks each didOpen as "do not build this
+    -- file's dependencies"; with the field absent the server's own default is
+    -- to build. The loop in lsp.lua wraps on_init for every row, and Neovim's
+    -- merge replaces functions rather than chaining them, so the row opts out.
+    it("leaves the plugin's on_init in place", function()
+      require("lazy").load({ plugins = { "lean.nvim" } })
+      local on_init = vim.lsp.config.leanls.on_init
+      assert.is_function(on_init)
+      local source = debug.getinfo(on_init, "S").source
+      assert.is_truthy(
+        source:find("lsp/leanls.lua", 1, true),
+        "leanls on_init comes from " .. source .. ", not from lean.nvim"
+      )
+    end)
+  end)
+
   -- Python: exactly one TYPE server. Neovim merges definition, implementation
   -- and reference results from every attached client, so a second one turns
   -- every `gd` into a list of the same place twice. ruff (diagnostics, fixes)

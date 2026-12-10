@@ -61,6 +61,43 @@ local servers = {
   -- "zls" line in mason-tool-versions.lock in the same breath, or the editor
   -- quietly parses one language version while the toolchain builds another.
   zls = { filetypes = { "zig" } },
+  -- Lean 4's server (`lake serve`, or `lean --server` outside a Lake project).
+  -- This row is only HALF the config. The half that knows Lean — the command,
+  -- root detection, the progress and diagnostics handlers, on_init — is
+  -- `lsp/leanls.lua` inside lean.nvim (lua/plugins/lean.lua), which Neovim
+  -- merges under this one. There is no mason package and no nvim-lspconfig
+  -- entry for Lean 4, and copying the plugin's half here would only give it a
+  -- second place to go stale. The binaries come off PATH, from the toolchain
+  -- elan installs, so the server always matches the project's `lean-toolchain`.
+  --
+  -- What the row adds is what the loop below gives every server: blink's
+  -- completion capabilities, and through them the shared LspAttach keymaps.
+  -- It differs from the other rows in two ways, both on purpose.
+  --
+  -- File watching stays ON. The loop turns it off everywhere (see `no_watch`),
+  -- but watched-file events are the only way this server learns two things: a
+  -- changed `.lean` marks every file importing it as stale, and a changed
+  -- `.ilean` — what `lake build` writes — refreshes cross-file references.
+  -- Without them you edit a module, switch to a file that imports it, and read
+  -- errors against the old version with nothing to say why; and a build in the
+  -- terminal never reaches the editor. The blanket opt-out exists for
+  -- superprojects with one root per submodule; a Lean project is one root.
+  --
+  -- inherit_on_init is this file's own flag, not a vim.lsp.Config field: the
+  -- loop reads it, strips it, and leaves on_init alone for the row. It has to,
+  -- because the loop otherwise sets on_init on every row and Neovim's merge
+  -- REPLACES functions rather than chaining them — so the plugin's on_init,
+  -- which is not reachable from here to wrap, would simply be gone. That hook
+  -- is what marks each didOpen "do not build this file's dependencies"; left
+  -- out, the server's own default is to build them, which for a project on a
+  -- large library is an unrequested compile on every file you open. What the
+  -- row gives up is config.lsp_fs_sync's on_client_init, which only serves
+  -- servers that stub newly created files (gopls); Lean's does not.
+  leanls = {
+    filetypes = { "lean" },
+    capabilities = { workspace = { didChangeWatchedFiles = { dynamicRegistration = true } } },
+    inherit_on_init = true,
+  },
   lua_ls = {
     filetypes = { "lua" },
     settings = {
@@ -518,11 +555,18 @@ return {
         cfg.capabilities = blink.get_lsp_capabilities(
           vim.tbl_deep_extend("force", file_ops_caps, no_watch, cfg.capabilities or {})
         )
-        local server_on_init = cfg.on_init
-        cfg.on_init = function(client, ...)
-          fs_sync.on_client_init(client)
-          if server_on_init then
-            return server_on_init(client, ...)
+        -- inherit_on_init: leave on_init to whatever `lsp/<name>.lua` on the
+        -- runtimepath defines (the leanls row says why). Cleared either way,
+        -- so the flag never reaches vim.lsp.config as an unknown field.
+        local inherit_on_init = cfg.inherit_on_init
+        cfg.inherit_on_init = nil
+        if not inherit_on_init then
+          local server_on_init = cfg.on_init
+          cfg.on_init = function(client, ...)
+            fs_sync.on_client_init(client)
+            if server_on_init then
+              return server_on_init(client, ...)
+            end
           end
         end
         vim.lsp.config(name, cfg)
