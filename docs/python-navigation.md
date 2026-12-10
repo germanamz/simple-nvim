@@ -134,8 +134,8 @@ If none matches, lspconfig's own markers apply (`setup.py`, `setup.cfg`,
 
 ## Staying current
 
-File watching is off for every server in this config, so the server never hears
-about changes made outside the editor. Two kinds of change make Python
+File watching is off for every server in this config but Lean's, so the Python
+server never hears about changes made outside the editor. Two kinds of change make Python
 navigation go stale, and both restart the server automatically:
 
 - **A branch switch.** The `User HeadChanged` event from `lua/config/git_head.lua`

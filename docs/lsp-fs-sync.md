@@ -8,7 +8,8 @@ Includes the verified fix design.
 ## Confirmed root cause
 
 The config deliberately disables `workspace/didChangeWatchedFiles` for every
-server (`lua/plugins/lsp.lua`, the multi-submodule perf tradeoff). That was
+server but Lean's (`lua/plugins/lsp.lua`, the multi-submodule perf tradeoff;
+[lean.md](lean.md) has the exception). That was
 sold as "servers won't auto-refresh on *out-of-editor* changes", but it also
 silenced the only channel that reported **in-editor** nvim-tree operations for
 most servers:

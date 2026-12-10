@@ -232,9 +232,9 @@ is not reachable from the editor. That needs a `pyrightconfig.json` with
 and needs its `{"root": "."}` catch-all listed last or it swallows everything.
 
 **Editing a pyright config file mid-session does nothing until `<leader>lr`.**
-This config disables `workspace/didChangeWatchedFiles` for every server (see the
-`no_watch` table in `lua/plugins/lsp.lua`), so pyright never learns the file
-changed.
+This config disables `workspace/didChangeWatchedFiles` for every server but
+Lean's (see the `no_watch` table in `lua/plugins/lsp.lua`), so pyright never
+learns the file changed.
 
 **Ruff is also attached.** `mason-lspconfig`'s `automatic_enable` stays on
 (it excludes only `pyright`), so `ruff` and `dprint` attach to Python buffers

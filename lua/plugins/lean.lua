@@ -30,20 +30,28 @@ return {
       inlay_hint = { enabled = false },
     }
 
-    -- Shut the goal view before a session is written. :mksession records its
-    -- window, but the buffer in it is the plugin's and not a file, so a restore
-    -- (`<leader>ql`) brought the window back as an empty split that nothing
-    -- would ever fill. persistence.nvim saves on exit and fires this first, so
-    -- closing here costs nothing you would see. Guarded on the module being
-    -- loaded: a session with no Lean buffer has no goal view to close, and must
-    -- not pull the plugin in on the way out.
+    -- Shut the plugin's panels before a session is written. :mksession records
+    -- their windows, but the buffers in them are the plugin's and not files, so
+    -- a restore (`<leader>ql`) brought each back as an empty split that nothing
+    -- would ever fill. Two panels: the goal view (`leaninfo`) and the split the
+    -- server's stderr goes to (`leanstderr`). persistence.nvim saves on exit
+    -- and fires this first, so closing here costs nothing you would see.
+    --
+    -- The windows are closed here, by filetype, and NOT through the plugin's
+    -- own infoview.close_all(). That one falls back to `:quit` when the goal
+    -- view is the last window — and this runs inside VimLeavePre, so Neovim
+    -- quit on the spot and the session it was about to save was never written.
+    -- (`\i`, `:q` on the Lean window, `:q` again is all it took.)
+    -- nvim_win_close refuses the last window, and the pcall lets it.
     vim.api.nvim_create_autocmd("User", {
       pattern = "PersistenceSavePre",
       group = vim.api.nvim_create_augroup("lean_session", { clear = true }),
       callback = function()
-        local infoview = package.loaded["lean.infoview"]
-        if infoview then
-          infoview.close_all()
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+          local ft = vim.bo[vim.api.nvim_win_get_buf(win)].filetype
+          if ft == "leaninfo" or ft == "leanstderr" then
+            pcall(vim.api.nvim_win_close, win, true)
+          end
         end
       end,
     })

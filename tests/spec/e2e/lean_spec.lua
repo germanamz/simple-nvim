@@ -110,6 +110,52 @@ describe("e2e: lean", function()
     )
   end)
 
+  -- The reason the hook closes windows itself instead of asking the plugin to.
+  -- lean.nvim's own close ends in `:quit` when the goal view is the last
+  -- window, and this event fires from inside VimLeavePre: Neovim exited on the
+  -- spot, before persistence had written the session it was announcing. You
+  -- get there with `\i`, `:q` on the Lean window, `:q` again.
+  --
+  -- The Lean buffer is left modified and hidden so that a `:quit` here REFUSES
+  -- (E37) rather than succeeds. A quit that went through would end this
+  -- process with status 0, and the lane would report the file as passing with
+  -- every later example silently missing.
+  it("does not try to quit when the goal view is the last window at session save", function()
+    vim.cmd("tabnew")
+    vim.cmd("silent! tabonly!")
+    local bufnr = open(MAIN, "Main.lean")
+    local lean_win = vim.api.nvim_get_current_win()
+    require("lean.infoview").open()
+    vim.api.nvim_buf_set_lines(bufnr, 0, 0, false, { "-- unsaved" })
+    vim.api.nvim_win_close(lean_win, true)
+    assert.are.equal(1, #vim.api.nvim_list_wins(), "the goal view should be the only window left")
+
+    vim.v.errmsg = ""
+    vim.api.nvim_exec_autocmds("User", { pattern = "PersistenceSavePre" })
+
+    assert.are.equal("", vim.v.errmsg, "the session hook tried to quit Neovim")
+    assert.are.equal(1, #vim.api.nvim_list_wins(), "the last window must be left alone")
+    vim.bo[bufnr].modified = false
+  end)
+
+  -- The server's stderr goes to a second plugin-owned panel, a `leanstderr`
+  -- split, which a session would bring back just as empty as the goal view.
+  it("closes the server's stderr panel before a session is saved too", function()
+    vim.cmd("tabnew")
+    open(MAIN, "Main.lean")
+    vim.cmd("botright 5new")
+    vim.bo.buftype = "nofile"
+    vim.bo.filetype = "leanstderr"
+    vim.cmd("wincmd p")
+    assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_exec_autocmds("User", { pattern = "PersistenceSavePre" })
+    assert.are.equal(
+      1,
+      #vim.api.nvim_tabpage_list_wins(0),
+      "the stderr panel survived into the session"
+    )
+  end)
+
   -- Inlay hints are opt-in in every other filetype here (`<leader>uh`, see the
   -- LspAttach block in lua/plugins/lsp.lua). lean.nvim's default is to switch
   -- them on for each Lean buffer from its ftplugin.
@@ -138,6 +184,18 @@ describe("e2e: lean", function()
     assert.are.equal("'", map.rhs)
   end)
 
+  -- multicursor.nvim maps the pair openers to themselves buffer-locally while
+  -- extra cursors are alive, and deletes those maps when the cursors collapse —
+  -- deletes, not restores. That took this buffer's own `'` map with it, so one
+  -- multi-cursor edit quietly brought the auto-pairing back.
+  it("puts the prime map back after another plugin deletes it", function()
+    local bufnr = open(MAIN, "Main.lean")
+    vim.keymap.del("i", "'", { buffer = bufnr })
+    assert.are_not.equal(1, vim.fn.maparg("'", "i", false, true).buffer)
+    vim.api.nvim_exec_autocmds("InsertEnter", { buffer = bufnr })
+    assert.are.equal(1, vim.fn.maparg("'", "i", false, true).buffer, "`'` is auto-paired again")
+  end)
+
   -- Typing `\to` for `→` is an InsertCharPre handler lean.nvim registers per
   -- buffer. Headless nvim cannot enter insert mode, so this pins that the
   -- handler is armed and knows the table; the keystrokes themselves were
@@ -154,9 +212,13 @@ describe("e2e: lean", function()
       pending("a lean outside the elan bin dir is on PATH")
       return
     end
+    vim.v.errmsg = ""
     local ok, err = pcall(open, MAIN, "Main.lean")
     assert.is_true(ok, "opening a .lean buffer raised: " .. tostring(err))
+    -- The spawn is scheduled, so an error from it would arrive after `open`
+    -- returned: wait, then read v:errmsg, which a Lua error in a callback sets.
     vim.wait(300)
+    assert.are.equal("", vim.v.errmsg)
     for _, note in ipairs(notes) do
       assert.is_nil(
         note.msg:find("stack traceback", 1, true),

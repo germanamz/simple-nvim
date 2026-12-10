@@ -76,8 +76,9 @@ matches the compiler that builds the project.
 
 The `leanls` row in `lua/plugins/lsp.lua` is half a config. Neovim merges it
 over the plugin's half, and what the row adds is what the loop there gives
-every server: blink's completion capabilities and the shared `LspAttach`
-keymaps. It differs from the other rows in two ways.
+every server: blink's completion capabilities and the file-operation ones. The
+shared `LspAttach` keymaps are global and would reach the client with or
+without a row. It differs from the other rows in two ways.
 
 ### File watching is on
 
@@ -94,8 +95,9 @@ two things:
 
 Without them you edit a module, switch to a file that imports it, and read
 errors against the old version with nothing to say why; and a build in the
-terminal never reaches the editor. A Lean project is also a single root, so the
-cost the opt-out exists to avoid does not arise.
+terminal never reaches the editor. A Lake project is also a single root, so the
+cost the opt-out exists to avoid does not arise there. A Lean file outside any
+Lake project is rooted at its git repository, and gets one watch over that.
 
 ### The plugin's `on_init` is left alone
 
@@ -110,7 +112,9 @@ default is to build the file's imports on the spot. On a project that depends
 on a large library that is an unrequested compile for every file opened.
 
 The row carries `inherit_on_init = true`, a flag of this config's own that the
-loop reads, strips, and honours by not touching `on_init`. What the row gives
+loop reads and honours by not touching `on_init`. The flag stays on the row
+and off the copy handed to `vim.lsp.config`, because the loop runs again on a
+`:Lazy reload`; clearing it in place got the row wrapped on the second pass. What the row gives
 up is the file-sync hook, which only serves servers that stub newly created
 files; Lean's does not.
 
@@ -144,8 +148,16 @@ Two things here are this config's, not the plugin's.
   code and made a goal read `⊢·double·n·=·2·*·n`.
 - **Closed before a session is saved.** `:mksession` records the goal view's
   window, but the buffer in it is the plugin's and not a file, so `<leader>ql`
-  brought it back as an empty split. `lua/plugins/lean.lua` closes every goal
-  view on persistence.nvim's pre-save event, which fires on exit.
+  brought it back as an empty split. `lua/plugins/lean.lua` closes it on
+  persistence.nvim's pre-save event, which fires on exit, along with the split
+  the plugin shows the server's stderr in.
+
+  The hook closes those windows itself, by filetype, and does not call the
+  plugin's own close. The plugin's falls back to `:quit` when the goal view is
+  the last window, and the event fires from inside `VimLeavePre`: Neovim quit
+  there and then, and the session it was about to save was never written.
+  `\i`, then `:q` on the Lean window, then `:q` again was enough to get there.
+  Closing by window refuses the last one and leaves it alone.
 
 ## The prime is not auto-paired
 
@@ -155,11 +167,17 @@ or a backslash, so `h₁'` and `f x1'` each came out with a stray quote.
 `ftplugin/lean.lua` maps the key to itself for the buffer, which outranks the
 global pairing map.
 
+The map is set again on every `InsertEnter`. multicursor.nvim's keymap layer
+puts its own buffer-local `'` in place while extra cursors are alive, and
+deletes it when they collapse instead of restoring what was there, so one
+multi-cursor edit brought the pairing back for the rest of the session.
+
 That file and `ftplugin/leaninfo.lua` have no `did_ftplugin` guard, unlike
 `ftplugin/starlark.lua`. The config dir leads the runtimepath, so they are
-sourced before the plugin's own ftplugins, and the plugin's open with exactly
-that guard: setting the flag here would shut them out and take the comment
-string, the indent, the mappings and the abbreviations with them.
+sourced before the plugin's own ftplugins, and the plugin's Lean ftplugin
+opens with exactly that guard: setting the flag here would shut it out and
+take the comment string, the indent, the mappings and the abbreviations with
+it.
 
 ## Without the toolchain
 
@@ -174,15 +192,18 @@ plugin runs rather than a binary name Neovim can check first.
 
 - `tests/spec/e2e/lean_spec.lua` (`make test-e2e`): the plugin loads on a Lean
   buffer and its ftplugin was not shut out; the goal view stays closed, has no
-  whitespace markers and is closed before a session save; inlay hints start
-  off; the `<LocalLeader>` mappings exist; `'` resolves to the buffer-local map; abbreviations are
+  whitespace markers and is closed before a session save, as is the stderr
+  split, without a quit being attempted when the goal view is the last window;
+  inlay hints start off; the `<LocalLeader>` mappings exist; `'` resolves to
+  the buffer-local map and comes back after another plugin deletes it; abbreviations are
   armed; a package file under `.lake/packages` opens read-only. The whole file
   runs with the elan bin dir stripped from `PATH`, so "no toolchain" is the
   default condition rather than a special case.
 - `tests/spec/smoke/lsp_filetypes_spec.lua` (`make test-smoke`): `leanls` is
   enabled and is the only server claiming `lean`; file watching is on for it
   and off for `zls`; the plugin's half survives being resolved before the
-  plugin loaded; `on_init` is the plugin's.
+  plugin loaded; `on_init` is the plugin's, and still is after the servers are
+  registered a second time.
 - `tests/spec/e2e-lsp/leanls_spec.lua` (`make test-lsp`): a real server
   attaches in a Lake project and reports a type error; opening a file does not
   compile its import (this one fails if `inherit_on_init` is dropped); a file

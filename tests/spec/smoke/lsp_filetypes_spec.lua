@@ -158,6 +158,20 @@ describe("smoke: language server filetype ownership", function()
         "leanls on_init comes from " .. source .. ", not from lean.nvim"
       )
     end)
+
+    -- The registration loop runs again if its spec's config does (`:Lazy
+    -- reload`). The row's opt-out has to still be on the row the second time:
+    -- clearing the flag in place meant the next pass wrapped on_init after all,
+    -- and opening a file went back to compiling its imports.
+    it("keeps the plugin's on_init when the servers are registered again", function()
+      require("lazy").load({ plugins = { "lean.nvim" } })
+      require("lazy.core.config").plugins["mason-lspconfig.nvim"].config()
+      local source = debug.getinfo(vim.lsp.config.leanls.on_init, "S").source
+      assert.is_truthy(
+        source:find("lsp/leanls.lua", 1, true),
+        "after a second registration leanls on_init comes from " .. source
+      )
+    end)
   end)
 
   -- Python: exactly one TYPE server. Neovim merges definition, implementation

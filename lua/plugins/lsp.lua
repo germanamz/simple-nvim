@@ -71,7 +71,8 @@ local servers = {
   -- elan installs, so the server always matches the project's `lean-toolchain`.
   --
   -- What the row adds is what the loop below gives every server: blink's
-  -- completion capabilities, and through them the shared LspAttach keymaps.
+  -- completion capabilities and the file-operation ones. (The LspAttach keymaps
+  -- are global; they would reach the client with or without a row.)
   -- It differs from the other rows in two ways, both on purpose.
   --
   -- File watching stays ON. The loop turns it off everywhere (see `no_watch`),
@@ -84,7 +85,8 @@ local servers = {
   -- superprojects with one root per submodule; a Lean project is one root.
   --
   -- inherit_on_init is this file's own flag, not a vim.lsp.Config field: the
-  -- loop reads it, strips it, and leaves on_init alone for the row. It has to,
+  -- loop reads it, keeps it out of what vim.lsp.config is given, and leaves
+  -- on_init alone for the row. It has to,
   -- because the loop otherwise sets on_init on every row and Neovim's merge
   -- REPLACES functions rather than chaining them — so the plugin's on_init,
   -- which is not reachable from here to wrap, would simply be gone. That hook
@@ -528,7 +530,8 @@ return {
         end
       end
 
-      -- Disable workspace/didChangeWatchedFiles for every server. With no
+      -- Disable workspace/didChangeWatchedFiles for every server in the table
+      -- (bar leanls, whose row turns it back on for itself and says why). With no
       -- watchman/fswatch on this box, Neovim services those registrations with a
       -- recursive libuv FSEvents walk rooted at each server's workspace — in a
       -- superproject that's one walk per submodule root, and every external file
@@ -556,11 +559,16 @@ return {
           vim.tbl_deep_extend("force", file_ops_caps, no_watch, cfg.capabilities or {})
         )
         -- inherit_on_init: leave on_init to whatever `lsp/<name>.lua` on the
-        -- runtimepath defines (the leanls row says why). Cleared either way,
-        -- so the flag never reaches vim.lsp.config as an unknown field.
-        local inherit_on_init = cfg.inherit_on_init
-        cfg.inherit_on_init = nil
-        if not inherit_on_init then
+        -- runtimepath defines (the leanls row says why). The flag is this
+        -- file's, so it is kept off the table vim.lsp.config sees — by handing
+        -- over a copy, NOT by clearing it on the row. This loop runs again if
+        -- the spec's config does (`:Lazy reload`), and a row whose flag had
+        -- been cleared was wrapped on the second pass after all.
+        local lsp_cfg = cfg
+        if cfg.inherit_on_init then
+          lsp_cfg = vim.tbl_extend("force", {}, cfg)
+          lsp_cfg.inherit_on_init = nil
+        else
           local server_on_init = cfg.on_init
           cfg.on_init = function(client, ...)
             fs_sync.on_client_init(client)
@@ -569,7 +577,7 @@ return {
             end
           end
         end
-        vim.lsp.config(name, cfg)
+        vim.lsp.config(name, lsp_cfg)
         vim.lsp.enable(name)
       end
     end,
