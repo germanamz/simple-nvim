@@ -69,9 +69,11 @@ describe("e2e: lean", function()
   -- The goal view is a proof-assistant cockpit; programs here are run from a
   -- terminal. lean.nvim's own default is to open it beside every Lean buffer.
   --
-  -- In a tab of its own: lean.nvim remembers one goal view per tabpage for the
-  -- life of the process and never opens a second, so in a tab an earlier
-  -- example already used this would pass whatever the setting is.
+  -- In a tab of its own, like every goal-view example below: lean.nvim keeps
+  -- one goal view per tabpage for the life of the process. It never auto-opens
+  -- a second, so in a tab an earlier example used this would pass whatever the
+  -- setting is; and the teardown's bwipeout takes that view's buffer with it,
+  -- so reopening it in the same tab fails inside the plugin.
   it("keeps the goal view closed until asked for", function()
     vim.cmd("tabnew")
     open(MAIN, "Main.lean")
@@ -79,6 +81,33 @@ describe("e2e: lean", function()
       return #vim.api.nvim_tabpage_list_wins(0) > 1
     end, 20)
     assert.is_false(opened, "a second window opened beside the Lean buffer")
+  end)
+
+  -- The goal view is rendered output, not code: `⊢ double n = 2 * n`. The
+  -- config's global 'list' draws every space in it as a dot.
+  it("shows the goal view without whitespace markers", function()
+    vim.cmd("tabnew") -- a goal view of its own; see the example above
+    open(MAIN, "Main.lean")
+    assert.is_true(vim.wo.list, "the Lean buffer itself keeps the whitespace markers")
+    local goal_view = require("lean.infoview").open()
+    assert.is_false(vim.wo[goal_view.window.id].list)
+  end)
+
+  -- A session saved with the goal view open records its window, and restoring
+  -- brings that window back as an empty split nothing will ever fill: the
+  -- buffer in it is the plugin's, not a file. persistence.nvim saves on exit
+  -- and announces it first, which is the moment to shut the view.
+  it("closes the goal view before a session is saved", function()
+    vim.cmd("tabnew") -- a goal view of its own; see the first goal-view example
+    open(MAIN, "Main.lean")
+    require("lean.infoview").open()
+    assert.are.equal(2, #vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_exec_autocmds("User", { pattern = "PersistenceSavePre" })
+    assert.are.equal(
+      1,
+      #vim.api.nvim_tabpage_list_wins(0),
+      "the goal view survived into the session"
+    )
   end)
 
   it("installs the plugin's mappings under <LocalLeader>", function()

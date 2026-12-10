@@ -25,5 +25,23 @@ return {
       mappings = true,
       infoview = { autoopen = false },
     }
+
+    -- Shut the goal view before a session is written. :mksession records its
+    -- window, but the buffer in it is the plugin's and not a file, so a restore
+    -- (`<leader>ql`) brought the window back as an empty split that nothing
+    -- would ever fill. persistence.nvim saves on exit and fires this first, so
+    -- closing here costs nothing you would see. Guarded on the module being
+    -- loaded: a session with no Lean buffer has no goal view to close, and must
+    -- not pull the plugin in on the way out.
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "PersistenceSavePre",
+      group = vim.api.nvim_create_augroup("lean_session", { clear = true }),
+      callback = function()
+        local infoview = package.loaded["lean.infoview"]
+        if infoview then
+          infoview.close_all()
+        end
+      end,
+    })
   end,
 }
