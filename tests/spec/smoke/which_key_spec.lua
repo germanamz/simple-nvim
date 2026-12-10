@@ -28,6 +28,7 @@ describe("smoke: which-key keybinding documentation", function()
     ["<leader>q"] = "quit",
     ["<leader>t"] = "terminal",
     ["<leader>u"] = "toggle",
+    ["<localleader>"] = "lean",
     ["gs"] = "surround",
   }
 

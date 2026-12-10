@@ -23,6 +23,10 @@ return {
         { "<leader>t", group = "terminal" },
         { "<leader>u", group = "toggle" },
         { "<leader>y", group = "yank" },
+        -- `\` is lean.nvim's (lua/plugins/lean.lua): its suggested mappings
+        -- are the only thing under <LocalLeader>, and they are buffer-local to
+        -- Lean buffers, so the group never shows anywhere else.
+        { "<localleader>", group = "lean" },
         -- A sibling mini.surround spec hangs its add/delete/replace verbs off a
         -- `gs` prefix; label the group so the chord menu reads "surround".
         { "gs", group = "surround" },
