@@ -21,9 +21,13 @@ return {
   --   Lean written here is programs, built and run from a terminal, so it stays
   --   shut until `\i` asks for it.
   init = function()
+    -- inlay_hint.enabled: off. Inlay hints are opt-in in every other filetype
+    --   here (`<leader>uh`, see the LspAttach block in lua/plugins/lsp.lua); the
+    --   plugin's default is to switch them on for each Lean buffer.
     vim.g.lean_config = {
       mappings = true,
       infoview = { autoopen = false },
+      inlay_hint = { enabled = false },
     }
 
     -- Shut the goal view before a session is written. :mksession records its

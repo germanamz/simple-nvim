@@ -110,6 +110,14 @@ describe("e2e: lean", function()
     )
   end)
 
+  -- Inlay hints are opt-in in every other filetype here (`<leader>uh`, see the
+  -- LspAttach block in lua/plugins/lsp.lua). lean.nvim's default is to switch
+  -- them on for each Lean buffer from its ftplugin.
+  it("leaves inlay hints off until toggled", function()
+    local bufnr = open(MAIN, "Main.lean")
+    assert.is_false(vim.lsp.inlay_hint.is_enabled({ bufnr = bufnr }))
+  end)
+
   it("installs the plugin's mappings under <LocalLeader>", function()
     open(MAIN, "Main.lean")
     local toggle = vim.fn.maparg("\\i", "n", false, true)
