@@ -76,6 +76,10 @@ beyond the code.
   core filetype mapping, what each half of that toolchain then does with a
   `build.zig.zon` (they disagree), why there is no lint pass, and the version
   coupling between a mason-pinned `zls` and the `zig` on `PATH`.
+- **[lean.md](lean.md).** Lean 4: why it arrives as one plugin instead of rows
+  in three tables, the two ways its server row differs from the others (file
+  watching on, the plugin's `on_init` left alone), the goal view kept closed,
+  and what this config adds around the plugin.
 - **[comments.md](comments.md).** Enter continues a comment in every code
   filetype (Go's bundled ftplugin never did), Enter on the empty leader ends
   it, and `gqc` reflows a comment block: the one thing `gq` could not do while

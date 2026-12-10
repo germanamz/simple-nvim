@@ -816,10 +816,24 @@ close buffers wholesale anyway. The sweep is deliberately manual — see
 Inlay hints are off by default; `<Space>uh` toggles them per buffer and is only
 mapped when the attached server advertises `textDocument/inlayHint`.
 
+### Lean (`\` is the local leader)
+
+Buffer-local to Lean files, from lean.nvim. `\` then a pause lists them all in
+which-key under `+lean`. See [lean.md](lean.md).
+
+| Key | Mode | Action |
+| --- | ---- | ------ |
+| `\i` | n | toggle the goal view (closed by default) |
+| `\r` | n | restart the server's state for this file; rebuilds stale imports |
+| `\<Tab>` | n | jump into the goal view |
+| `\\` | n | show how to type the unicode character under the cursor |
+| `\to`, `\lam`, … | i | unicode abbreviations: `→`, `λ`, … |
+| `K` | n | the plugin's interactive hover |
+
 ### Servers configured
 
-ts_ls, basedpyright, gopls, rust_analyzer, clangd, zls, lua_ls, bashls, jsonls,
-yamlls, taplo, terraformls, html, cssls, graphql, marksman, tilt_ls,
+ts_ls, basedpyright, gopls, rust_analyzer, clangd, zls, leanls, lua_ls, bashls,
+jsonls, yamlls, taplo, terraformls, html, cssls, graphql, marksman, tilt_ls,
 mdx_analyzer, biome, oxlint. Each attaches only on its `filetypes`. ruff and
 dprint attach through mason-lspconfig's `automatic_enable`, which is on for
 every installed server except pyright.

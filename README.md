@@ -23,6 +23,7 @@ Personal Neovim configuration for Neovim **0.11+**. Uses `lazy.nvim` for plugin 
 | **stylua** | Lua formatter used by conform (format-on-save for this config itself) and the `make lint` / `make fmt` targets. Shell-PATH-managed (Homebrew/cargo), not mason-pinned. |
 | **Go toolchain** | Needed at runtime by `gopls` if you edit Go files. |
 | **Rust toolchain** (`rustup` / `cargo`) | Needed at runtime by `rust_analyzer` if you edit Rust files. |
+| **Lean toolchain** (`elan`) | Needed at runtime by `leanls` if you edit Lean 4 files: the server is the `lake` / `lean` on `PATH`, not a mason install. See [docs/lean.md](docs/lean.md). |
 | **Python ≥ 3.8** | Mason installs `basedpyright` (the Python type server, which bundles its own Node) into a Python venv. |
 
 ### Install on macOS (Homebrew)
