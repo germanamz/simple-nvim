@@ -20,7 +20,8 @@ beyond the code.
   from), and the treesitter motion that replaces it in every parser-backed
   buffer — including how it finds inline C++ methods the `locals` query misses.
 - **[leak-diagnostics.md](leak-diagnostics.md).** The capture playbook for the
-  2026-07 CPU and memory runaway, and the defects it turned up.
+  2026-07 CPU and memory runaway, the defects it turned up, and how the
+  prettierd and eslint_d daemons are made to end with the session.
 - **[lsp-typescript-version.md](lsp-typescript-version.md).** Why ts_ls ran
   mason's bundled TypeScript instead of the project's in pnpm monorepos, and the
   buffer-relative resolution that fixes it.

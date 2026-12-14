@@ -252,6 +252,9 @@ hundreds of markdown files and no `package.json`.
 cold-starts per project — loading ESLint, resolving the flat config, building
 rules — which can exceed the 1000ms budget. The second save formats.
 `:ConformInfo` still shows `eslint_d` resolved; this is warm-up, not misdetection.
+It happens once per session rather than once per boot: `config/tool_daemons.lua`
+ends both `eslint_d` and `prettierd` with the nvim that started them (see
+[leak-diagnostics.md](leak-diagnostics.md)).
 
 **Both halves must ask `eslint_d` about the same project.** It caches one ESLint
 instance per cwd and starts flat-config lookup there, so `plugins/nvim-lint.lua`

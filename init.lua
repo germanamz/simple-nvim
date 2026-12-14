@@ -72,6 +72,11 @@ require("config.long_line_peek").setup()
 require("config.file_reload").setup()
 require("config.dir_cache").setup()
 require("config.ignore_filter").setup()
+-- prettierd and eslint_d fork daemons that outlive the editor: bind eslint_d to
+-- this process and stop this session's prettierd daemons on the way out. Here
+-- rather than in a plugin spec because two plugins spawn eslint_d (conform and
+-- nvim-lint) and the binding has to be in the environment before either does.
+require("config.tool_daemons").setup()
 -- gK / <leader>kd, plus the vim.ui.open wrapper that routes web URLs into a
 -- cmux browser pane instead of raising the system browser over the terminal.
 require("config.docs").setup()

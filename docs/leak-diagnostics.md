@@ -96,15 +96,23 @@ rather than allocating one per press.
 
 ## Processes that outlive nvim
 
-A later report, "nvim starts lots of processes on multiple ports and they never
-go away," came from the terminal's sidebar, not the config. The config leaks no
-processes.
+Two reports, two different answers. "nvim starts lots of processes on multiple
+ports and they never go away" came from the terminal's sidebar, not the config.
+"Node processes stay open after nvim is closed" was real: the save-time daemons,
+below.
 
 - **Language servers exit with nvim.** In a PTY reproduction on a polyglot repo,
   dprint, ts_ls (with its two tsservers) and gopls (with its telemetry child) all
   talked stdio, none listened on a port, and all were gone 3 s after `:qa!`.
   nvim's `--embed` server and every child run with no controlling tty, so a
-  tty-based port scan cannot attribute anything to nvim.
+  tty-based port scan cannot attribute anything to nvim. A second pass added
+  jsonls, oxlint and oxfmt (both `node … --lsp`) and every way of closing nvim:
+  `:qa`, a hangup to the UI process, killing the terminal pane, and SIGKILL of
+  either the UI or the `--embed` server. Nothing was left after 2 s in any of
+  them. Neovim does not wait for a server to answer `shutdown` and never
+  signals it (`exit_timeout` defaults to false, and LSP servers are spawned
+  detached); they go because their stdin closes, which is why the way nvim
+  dies does not matter.
 - **Sidebar port badges are not live processes.** The ports cmux showed had no
   socket behind them. cmux scans each panel (`ps -t` plus `lsof -sTCP:LISTEN`,
   driven by shell preexec/precmd hooks, no timer) and keeps ports per panel
@@ -113,9 +121,68 @@ processes.
   it, marked itself incomplete, and so never retired a port it had once seen —
   fixed upstream in cmux PR #9324. Check `lsof -nP -iTCP:<port>` before
   suspecting the config.
-- **Two daemons outlive nvim by design.** prettierd keeps one daemon per cwd
-  (`CORE_D_DOTFILE=.prettierd@<cwd>`) with no idle timeout and its portfile
-  under `$TMPDIR`, so a session with a different `TMPDIR` spawns a second daemon
-  and strands the first. eslint_d keeps one per project and exits after 15 idle
-  minutes. The only path in the config that can start Ollama is the
-  `ollama list` fallback in `lua/config/ai_models.lua`.
+- **The only path in the config that can start Ollama** is the `ollama list`
+  fallback in `lua/config/ai_models.lua`.
+
+### The save-time daemons
+
+prettierd and eslint_d are the two things the config starts that are built to
+outlive it: the first call forks a detached daemon, reparented to init, and
+neither is told when the editor goes. Left alone, after a clean `:qa`:
+
+| Daemon | How many | Size | Goes away |
+| --- | --- | --- | --- |
+| prettierd | one per working directory it formatted in (`CORE_D_DOTFILE=.prettierd@<cwd>`) | ~70 MB | never: no idle timeout, no parent watch |
+| eslint_d | one per ESLint install; the bundled one is titled `eslint_d - global` | ~80 MB | after 15 idle minutes |
+
+Both retitle themselves, so `ps` shows `prettierd` and `eslint_d - …` where a
+process monitor that lists executables shows `node`. A search for `node` in
+`ps` output finds neither.
+
+`lua/config/tool_daemons.lua` ties both to the session that started them:
+
+- **eslint_d** has a switch for it. `ESLINT_D_PPID` is set to nvim's pid at
+  startup, and the daemon polls that pid every second and exits when it is
+  gone, crash and SIGKILL included. A parent pid turns eslint_d's idle exit
+  off, so `ESLINT_D_IDLE=15` is set beside it.
+- **prettierd** has none, so nvim stops its own daemons on `VimLeavePre`.
+  conform hands the formatter a runtime dir that belongs to the session,
+  `<state>/tool_daemons/<pid>/prettierd`, where prettierd keeps a portfile per
+  daemon; `prettierd stop` against that directory stops exactly the daemons
+  this session started and nobody else's. The stop is synchronous (30 ms with
+  two daemons up) and a session that never formatted pays nothing.
+- **A session that dies without its exit hook** (SIGKILL, a crash) leaves its
+  prettierd daemons up. Every startup lists `<state>/tool_daemons`, and stops
+  the daemons of any pid that is no longer running.
+
+The cost is a cold start per project per session, where before the daemon was
+still warm from last time: about 0.2 s on the first save against 0.04 s after.
+
+The test suite was a source of its own. With mason's bin dir on `PATH`,
+`tests/spec/e2e/format_on_save_spec.lua` formats through the real prettierd, and
+every run left one daemon behind, with a deleted temp directory as its working
+directory. That is likely where a good share of the strays came from, since
+agents run the suite far more often than a person saves a JSON file.
+
+Three things the first versions got wrong, none of them visible to a `:qa` test:
+
+- The runtime dir was first put in Neovim's temp dir. When nvim is ended by a
+  signal, which is what closing the terminal amounts to, it deletes that
+  directory before `VimLeavePre` runs. The portfiles were gone when the hook
+  looked, so it stopped nothing, and the daemons were left with no record of
+  them on disk. `stdpath("run")` is the same directory unless
+  `XDG_RUNTIME_DIR` is set.
+- The startup sweep ran `prettierd` off `PATH`. mason.nvim is what puts its bin
+  dir there and it loads on the first file, so at startup the name resolved to
+  nothing and the spawn failed quietly. The stop now falls back to mason's copy
+  by path.
+- The runtime dir was resolved on first use. An isolated spec points
+  `XDG_STATE_HOME` at a temp tree and deletes it when it is done, so a directory
+  resolved inside one was gone before that spec's nvim exited, and the suite
+  kept leaking exactly as before. `setup()` now fixes the directory at startup,
+  under the state dir nvim began with.
+
+To check a machine: `ps -axo pid,ppid,etime,rss,command | grep -E
+'^ *[0-9]+ +1 .*(prettierd|eslint_d)'` lists daemons that belong to no session.
+`tests/spec/e2e-lsp/tool_daemons_spec.lua` runs a real child session through
+each exit and fails if a daemon is left in its project.

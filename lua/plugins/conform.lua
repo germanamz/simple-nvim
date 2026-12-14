@@ -44,6 +44,10 @@ return {
       -- from nvim-lint.
       formatters = {
         eslint_d = { exit_codes = { 0, 1 } },
+        -- prettierd forks a daemon that nothing ever stops. A runtime dir of
+        -- this session's own is what lets config.tool_daemons stop exactly the
+        -- ones started here when nvim exits.
+        prettierd = { env = require("config.tool_daemons").prettierd_env },
         -- A function-valued override, not a table: conform re-evaluates it on
         -- every get_formatter_config (conform/init.lua:697), so the style
         -- decision is made per buffer instead of being frozen at setup. And
