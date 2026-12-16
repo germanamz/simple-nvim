@@ -5,6 +5,7 @@
 # 2. Refresh mason-tool-versions.lock from installed mason packages
 # 3. Refresh parser-revisions.lua from installed treesitter parsers
 # 4. Show `git status --short` — user reviews and commits manually.
+# 5. `make test-containment` — the new plenary still lets a test run be contained
 
 set -eu
 
@@ -124,4 +125,19 @@ PY
 # Step 4: show diff ---------------------------------------------------------
 
 git -C "$REPO_ROOT" status --short
+
+# Step 5: check that test runs are still contained ---------------------------
+
+# tests/helpers/containment.lua wraps functions inside plenary that plenary makes
+# no promise about, so a new pin can quietly undo it: specs pass as before, and
+# hung ones leave an nvim running again. Last, so the pins and the diff are there
+# to look at when it fails.
+printf '\nChecking that the updated plenary still contains a test run...\n'
+make -C "$REPO_ROOT" --no-print-directory test-containment || {
+  err "The pins were updated, but test runs are no longer contained (see above)."
+  err "Before committing lazy-lock.json, put plenary.nvim back to its old commit"
+  err "there and run 'make sync', or fix tests/helpers/containment.lua."
+  exit 1
+}
+
 printf '\nReview the diff above, then commit manually.\n'
