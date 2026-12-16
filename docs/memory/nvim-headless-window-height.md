@@ -20,4 +20,4 @@ Assert the achieved topline as an explicit precondition — a clamped topline
 otherwise shows up as a confusing assertion failure much further down.
 
 Related headless constraints: [[nvim-headless-no-insert-in-prompt]],
-[[nvim-headless-mini-operator-hang]], [[nvim-e2e-single-file-needs-minimal-init]].
+[[nvim-headless-mini-operator-hang]], [[docs/superpowers/testing]].

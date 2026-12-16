@@ -4,9 +4,8 @@ What coding agents have learned working on this config, one fact per file.
 Every session starts with this index (it is pinned in `tusk.toml`), so add a
 line here for each new memory. `CLAUDE.md` has the rules for writing one.
 
-- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e fail under Claude Code's sandbox (swap/parser/git writes); run with sandbox off.
+- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e/test-file fail under Claude Code's sandbox (swap/parser/git writes); run with sandbox off. The unit lane boots there with 8 known failures.
 - [[nvim-test-lsp-needs-mason-path|Nvim test-lsp needs mason PATH]] — plain make test-lsp self-skips as pending (exit 0); prepend ~/.local/share/nvim/mason/bin to PATH to exercise the real server.
-- [[nvim-e2e-single-file-needs-minimal-init|Nvim e2e single file needs minimal_init]] — run one e2e spec via `PlenaryBustedDirectory <file> { minimal_init='tests/full_init.lua' }` (PlenaryBustedFile ignores the opts) or only bundled parsers attach.
 - [[nvim-pty-probe-for-blink|Nvim pty probe for blink]] — verify blink menus/snippets in a real TUI via Python pty + --listen/--remote-expr; needs a draining reader thread or RPC deadlocks; `[` trigger vs mini.pairs finding.
 - [[nvim-headless-no-insert-in-prompt|Nvim headless can't insert in prompt]] — headless e2e can't enter insert, and CursorMoved never fires in a script context (input is never drained); use nvim_exec_autocmds, or a PTY + --remote-send for real keys.
 - [[nvim-headless-mini-operator-hang|Nvim headless mini operator hang]] — feedkeys for mini.surround/mini.ai operator+textobject keystrokes hangs in a -c luafile script; drive find_textobject (Lua API) instead of keys.
@@ -36,7 +35,7 @@ line here for each new memory. `CLAUDE.md` has the rules for writing one.
 - [[nvim-zig-format-flake|Zig format-on-save flake]] — the zigfmt e2e can time out under full `make test` load; re-run the spec alone before calling it a regression.
 - [[sandbox-hides-live-nvim-sockets|Sandbox hides live nvim sockets]] — inside the Bash sandbox every nvim socket says E247 connection refused and ps is blocked, so live nvims look stale; probe with the sandbox off.
 - [[claude-mod-authoring-traps|Claude mod authoring traps]] — `$` only to top-level functions or the module won't load; the kit strips refusal causes; prompt.fill insert glues; read the TUI via tmux capture-pane; claude --debug times every $ call.
-- [[plenary-timeout-prints-nothing|Plenary timeout prints nothing]] — a spec past the 50 s per-file timeout prints only its Testing: header, no Fail line; stop LSP retry loops on an error reply.
+- [[plenary-timeout-prints-nothing|Plenary timeout prints nothing]] — plenary is silent about a spec past its 50 s timeout; the tests inits now print `Timed out after <n> ms, terminating: <spec>` and what it wrote. Stop LSP retry loops on an error reply.
 - [[plenary-quit-in-spec-passes|A :quit inside a spec passes the lane]] — code under test that quits ends the plenary child with status 0 and the file counts as passing; make the quit refuse (modified hidden buffer → E37) and assert v:errmsg.
 - [[nvim-tmux-probe|Nvim tmux probe]] — drive a real nvim TUI through a private tmux server (send-keys -l, capture-pane -p, scratch XDG state/cache); no reader thread, simpler than the pty recipe.
 - [[nvim-tempdir-gone-before-vimleavepre|Nvim temp dir is gone before VimLeavePre on a signal exit]] — SIGTERM/SIGHUP delete the temp dir (and stdpath("run")) before the exit autocmds; keep hook state under stdpath("state") by pid; test with a signalled child, not :qa.

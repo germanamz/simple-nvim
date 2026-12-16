@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync warm update check lint fmt test test-unit test-smoke test-e2e test-lsp test-mod
+.PHONY: help sync warm update check lint fmt test test-unit test-smoke test-e2e test-lsp test-mod \
+	test-file test-containment
 
 help:
 	@echo "Targets:"
@@ -9,11 +10,13 @@ help:
 	@echo "  check      Verify the cache matches all pin files (no installs)"
 	@echo "  lint       Run stylua --check"
 	@echo "  fmt        Run stylua --write"
-	@echo "  test       Run unit + smoke + e2e tests"
+	@echo "  test       Run unit + smoke + e2e tests, then the containment check"
 	@echo "  test-unit  Run unit tests (plenary-only harness)"
 	@echo "  test-smoke Run smoke tests (full init, no real LSP)"
 	@echo "  test-e2e   Run end-to-end tests (full init)"
 	@echo "  test-lsp   Run slow LSP end-to-end tests"
+	@echo "  test-file  Run one spec file: make test-file FILE=tests/spec/<lane>/<name>_spec.lua"
+	@echo "  test-containment  Check that no way of running or ending a run leaves a process"
 	@echo "  test-mod   Run the Claude Code mod tests in claude-mods/ (needs claude)"
 
 # Make this machine match the committed pins: plugins (lazy-lock.json),
@@ -40,10 +43,11 @@ lint:
 fmt:
 	@stylua lua ftplugin init.lua tests parser-revisions.lua scripts
 
-test: test-unit test-smoke test-e2e
+test: test-unit test-smoke test-e2e test-containment
 
-# All test targets go through run-plenary.sh, which reaps child nvims that a
-# hung spec would otherwise leave orphaned when the parent exits.
+# All test targets go through run-plenary.sh, which ends every process the run
+# started, however the run ends. Run a single spec through test-file, never
+# through `nvim -c PlenaryBusted...` typed by hand.
 test-unit:
 	@scripts/run-plenary.sh tests/minimal_init.lua tests/spec/unit
 
@@ -55,6 +59,18 @@ test-e2e:
 
 test-lsp:
 	@scripts/run-plenary.sh tests/full_init.lua tests/spec/e2e-lsp
+
+# One spec file, with the init its lane uses (run-plenary.sh picks it from the
+# path).
+test-file:
+	@test -n "$(FILE)" || { echo "usage: make test-file FILE=tests/spec/<lane>/<name>_spec.lua" >&2; exit 2; }
+	@scripts/run-plenary.sh "$(FILE)"
+
+# Runs specs that never finish through every entry point above and the direct
+# :PlenaryBusted... commands, ends each run every way a run ends, and fails if
+# a process is left.
+test-containment:
+	@nvim -l tests/containment/check.lua
 
 # The mods' own *.test.tsx, run by the claude CLI against its engine. Not in
 # `test`: it needs claude on PATH, and nothing in nvim depends on it.

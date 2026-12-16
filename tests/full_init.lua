@@ -31,6 +31,12 @@ package.path = config_dir .. "/tests/?.lua;" .. config_dir .. "/tests/?/init.lua
 -- resolution through it as well.
 package.path = config_dir .. "/lua/?.lua;" .. config_dir .. "/lua/?/init.lua;" .. package.path
 
+-- Nothing this nvim starts may outlive the run, and it must not outlive the
+-- process that started it. Before the real init, which is the first thing here
+-- that could hang.
+local containment = require("helpers.containment")
+containment.guard()
+
 dofile(config_dir .. "/init.lua")
 
 require("lazy").setup("plugins", {
@@ -39,3 +45,8 @@ require("lazy").setup("plugins", {
 })
 vim.opt.rtp:prepend(vim.fn.stdpath("data") .. "/lazy/plenary.nvim")
 vim.cmd("runtime plugin/plenary.vim")
+
+-- When this nvim is the one running the harness: start the children with this
+-- init whichever :PlenaryBusted... command was used, and stop the ones the
+-- harness gives up on.
+containment.adopt_harness(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))

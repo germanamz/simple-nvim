@@ -22,3 +22,11 @@ local config_dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h
 vim.opt.rtp:prepend(config_dir)
 
 package.path = config_dir .. "/tests/?.lua;" .. config_dir .. "/tests/?/init.lua;" .. package.path
+
+-- Nothing this nvim starts may outlive the run, and it must not outlive the
+-- process that started it. When it is the one running the harness: start the
+-- children with this init whichever :PlenaryBusted... command was used, and
+-- stop the ones the harness gives up on.
+local containment = require("helpers.containment")
+containment.guard()
+containment.adopt_harness(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))

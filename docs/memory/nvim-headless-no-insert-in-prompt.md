@@ -72,4 +72,4 @@ mode. Telescope tags built-in actions with a `desc` like `telescope|close`;
 custom mappings are plain Lua callbacks (`m.callback` is a function, `desc`
 points at the source file). Normal-mode behavior (open mode, `<Esc>` to close)
 drives fine. See tests/spec/e2e/telescope_spec.lua. Related:
-[[nvim-tests-need-sandbox-disabled]], [[nvim-e2e-single-file-needs-minimal-init]].
+[[nvim-tests-need-sandbox-disabled]], [[docs/superpowers/testing]].

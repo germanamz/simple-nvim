@@ -1,27 +1,85 @@
 #!/bin/bash
-# run-plenary.sh — run a plenary spec directory and reap hung children.
+# run-plenary.sh — run plenary specs and leave no process behind.
 #
-# Usage: scripts/run-plenary.sh <init.lua> <spec-dir>
+#   scripts/run-plenary.sh <spec-dir-or-file>
+#   scripts/run-plenary.sh <init.lua> <spec-dir-or-file>
 #
-# PlenaryBustedDirectory spawns one child headless nvim per spec file and never
-# reaps children that outlive the parent, so a hung spec leaks an orphaned
-# "plenary.busted" nvim. Run the parent under job control so it leads its own
-# process group, then SIGKILL whatever is left in that group after it exits
-# (a child wedged in Lua never services SIGTERM). Concurrent plenary runs live
-# in other process groups and are untouched. stdin comes from /dev/null so the
-# backgrounded nvim can't be stopped by SIGTTIN when run from a terminal.
+# With one argument the init follows from the path: tests/minimal_init.lua for
+# tests/spec/unit, tests/full_init.lua for everything else. A single spec file
+# is run the same way as its lane. NVIM_TEST_TIMEOUT_MS overrides how long the
+# harness waits for the specs (plenary's 50 s).
+#
+# PlenaryBustedDirectory starts one child nvim per spec file and quits without
+# ending the ones still running, and a headless nvim does not exit when its
+# parent does. So the run is fenced in twice:
+#
+#   * The runner starts under job control and leads its own process group; the
+#     plenary children stay in it. On the way out, however this script got
+#     there, scripts/reap-test-run.sh ends that group.
+#   * Every process of the run inherits NVIM_TEST_RUN. The sweep finds by it
+#     what left the group: jobstart() gives each child a session of its own.
+#
+# SIGKILL of this script skips all of that. tests/helpers/containment.lua, which
+# both tests inits load, covers it from inside the run: each nvim exits once its
+# parent is gone, and the runner leaves a guard that then sweeps the rest.
+#
+# Other runs have other groups and other NVIM_TEST_RUN values and are left
+# alone. stdin is /dev/null so the backgrounded nvim cannot be stopped by
+# SIGTTIN when this is run from a terminal.
 
 set -u
 
-init=$1
-dir=$2
+usage() {
+  echo "usage: $0 [<init.lua>] <spec-dir-or-file>" >&2
+  exit 2
+}
+
+case $# in
+  1)
+    target=$1
+    case $target in
+      tests/spec/unit | tests/spec/unit/* | */tests/spec/unit | */tests/spec/unit/*)
+        init=tests/minimal_init.lua
+        ;;
+      *)
+        init=tests/full_init.lua
+        ;;
+    esac
+    ;;
+  2)
+    init=$1
+    target=$2
+    ;;
+  *) usage ;;
+esac
+
+# PlenaryBustedDirectory finds nothing under a path that is not there and
+# exits 0 having run nothing.
+if [ ! -e "$target" ]; then
+  echo "$0: no such spec file or directory: $target" >&2
+  exit 2
+fi
+if [ ! -f "$init" ]; then
+  echo "$0: no such init: $init (run from the repository root)" >&2
+  exit 2
+fi
+
+reap=$(dirname "$0")/reap-test-run.sh
+# Nested in another run's value when started from inside one, so that run's
+# sweep takes this one too.
+run="${NVIM_TEST_RUN:+$NVIM_TEST_RUN.}$$-$(date +%s)"
+
+# Trapped, so an interrupt or a closed terminal ends the wait below and not
+# this script: the sweep still has to run.
+trap : INT TERM HUP
 
 set -m
-nvim --headless -u "$init" \
-  -c "PlenaryBustedDirectory $dir { minimal_init = '$init' }" </dev/null &
+NVIM_TEST_RUN=$run NVIM_TEST_OWN_GROUP=1 nvim --headless -u "$init" \
+  -c "PlenaryBustedDirectory $target { minimal_init = '$init' }" </dev/null &
 pid=$!
-trap 'pkill -KILL -g "$pid" 2>/dev/null' INT TERM
+set +m
+
 wait "$pid"
-st=$?
-pkill -KILL -g "$pid" 2>/dev/null
-exit "$st"
+status=$?
+/bin/bash "$reap" sweep "$run" "$pid"
+exit "$status"

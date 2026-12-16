@@ -2,17 +2,21 @@
 type: memory
 title: "Plenary timeout prints nothing"
 kind: project
-description: "A spec file past plenary's 50 s per-file timeout prints only its Testing: header, no Fail line; retry loops must stop on an LSP error reply"
+description: "A spec file past plenary's 50 s timeout printed nothing; the tests inits now name it, end it and print what it wrote. Retry loops must still stop on an LSP error reply."
 ---
 
 # Plenary timeout prints nothing
 
-A spec file that is still running when `PlenaryBustedDirectory`'s per-file
-timeout (50 s by default) expires prints only its `Testing: <file>` header, with
-no `Fail` line and no `Success:`/`Failed :` totals. The harness reports the job
-as a failure (its exit code is still unset at the join), and `run-plenary.sh`
-kills it. The child's own output is lost, so you get neither the assertion nor
-the reason.
+Plenary by itself says nothing about a spec file that is still running when
+its harness stops waiting (50 s by default): no `Fail` line, no
+`Success:`/`Failed :` totals, at most the `Testing: <file>` header. It quits
+and leaves the child running.
+
+Since 2026-12-14 `tests/helpers/containment.lua` wraps the harness. Such a
+file now gets a `Timed out after <n> ms, terminating: <spec>` line, is sent
+SIGTERM, and whatever it printed before it hung follows, which usually says
+why. The run fails. A child stuck in Lua prints nothing more;
+`scripts/reap-test-run.sh` names it when it is killed.
 
 It bit `tests/spec/e2e-lsp/python_navigation_spec.lua` when it was run against
 plain pyright as a mutation check. A `vim.wait(60000, ...)` retry loop kept
@@ -24,6 +28,7 @@ slow machine also hides a server that will never answer.
 
 **How to apply:** in a retry loop around an LSP request, treat `res.err` as
 final: stop waiting and carry the message into the assertion. Keep the total of
-an `it`'s waits well under 50 s on the failure path. When a lane prints a
-`Testing:` header with nothing under it, suspect the timeout before the spec.
-See [[nvim-test-lsp-needs-mason-path]] for running the lane at all.
+an `it`'s waits well under 50 s on the failure path, or raise the limit for one
+run with `NVIM_TEST_TIMEOUT_MS`. When a lane names a spec as timed out, read
+what the spec printed before blaming the harness. See
+[[nvim-test-lsp-needs-mason-path]] for running the lane at all.

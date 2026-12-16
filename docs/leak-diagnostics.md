@@ -71,17 +71,14 @@ guesswork for lack of them.
 ## Defects found and fixed (2026-07-06)
 
 The audit turned up several real but minor defects, all fixed with a red-green
-test (unit, smoke, and e2e suites green). The Makefile test targets now reap hung
-plenary children through `scripts/run-plenary.sh`; use that wrapper for single-spec
-runs too, since a direct `nvim --headless -c PlenaryBusted...` still strands
-children (the run finishes but a live libuv handle keeps the process from exiting).
-The wrapper runs the parent as its own process group and SIGKILLs what is left of
-it, because a child wedged in Lua never services SIGTERM. Pre-existing orphans need
-a one-time `pkill -f plenary.busted`.
+test (unit, smoke, and e2e suites green). One of them was the test suite leaving
+headless `nvim` children behind; the fix made then was not enough, and
+[Test runs that leave an nvim behind](#test-runs-that-leave-an-nvim-behind) has
+what replaced it.
 
 | Where | Defect |
 | --- | --- |
-| `Makefile` test targets | Plenary spawns one headless nvim child per spec and never reaps hung ones; about 35 orphans (~6 MB each) had accumulated since June. Fixed with a timeout/trap wrapper. |
+| `Makefile` test targets | Plenary spawns one headless nvim child per spec and never reaps hung ones; about 35 orphans (~6 MB each) had accumulated since June. `scripts/run-plenary.sh` was added to kill the harness's process group afterwards, which left the gaps described below. |
 | `lua/config/ai_models.lua` (library scrape) | The fallback curl had no `--max-time`; a stall wedged `active_scrape` for the session, killing `<C-u>`. |
 | `lua/config/ai_models.lua` (`pull_model`) | The streaming curl had no watchdog; a wedged ollama daemon wedged `active_pull` for the session. |
 | `lua/config/telescope_smart.lua` (`_list_all_async`) | The rg/fd walk had no timeout, unlike every other git spawn in the file. |
@@ -186,3 +183,114 @@ To check a machine: `ps -axo pid,ppid,etime,rss,command | grep -E
 '^ *[0-9]+ +1 .*(prettierd|eslint_d)'` lists daemons that belong to no session.
 `tests/spec/e2e-lsp/tool_daemons_spec.lua` runs a real child session through
 each exit and fails if a daemon is left in its project.
+
+## Test runs that leave an nvim behind
+
+Two rounds. The first (2026-07-06) found about 35 orphaned plenary children and
+added `scripts/run-plenary.sh`, which ran the harness in its own process group
+and killed the group when the harness exited. The second (2026-12-14) found
+seven more, all started after that script existed: headless `nvim` processes
+with parent pid 1 and no tty, idle, between 4 and 56 days old.
+
+### Why a child outlived its run
+
+Each of these was reproduced on 2026-12-14:
+
+- **A headless `nvim` does not exit when its parent does.** Start one under a
+  shell and kill the shell: it is still there, now a child of pid 1.
+- **A spec that never reaches plenary's `:cquit` leaves its child idle for
+  good.** `plenary.busted` quits only after the file has run to its end. An
+  error outside `describe()` escapes it, and so does a `coroutine.yield()`; a
+  `vim.fn.input()` or a wait that never returns never gets there. In each case
+  the child sits in the event loop using no CPU. (`confirm()` answers itself in
+  a headless nvim and is harmless.)
+- **Plenary quits without ending the children it stopped waiting for.** In the
+  default parallel mode its harness waits 50 s for the spec files and then
+  quits. Only `sequential` mode signals a file that timed out.
+- **A child of `PlenaryBustedFile` never loaded a tests init.** The harness
+  passes `--noplugin` and no `-u` unless it is given `minimal_init`, and
+  `PlenaryBustedFile` takes no options. So the child booted the real `init.lua`
+  with the user's ShaDa and swap directory, and without `tests/` on
+  `package.path`. 16 of the 74 unit specs begin with
+  `require("helpers.nvim_env")`, outside `describe()`: the require failed, the
+  error escaped, and the child idled. Six of the seven orphans had exactly this
+  command line. The recipe for running one spec, in `tests/README.md` and in a
+  memory note, produced it.
+- **The script did not reap when it was killed itself, nor outside its
+  group.** Job control put the harness in a process group of its own, so
+  `SIGKILL` or `SIGHUP` of the script (it trapped only `INT` and `TERM`) left
+  that group running with nothing to end it. And `jobstart()` gives a child a
+  session of its own: an nvim that a spec started that way survived even a
+  normal exit of the script.
+
+One orphan is not explained. Its command line (`--noplugin -u` with the full
+init) is what a directory run produces, through the script or typed by hand.
+Every spec file committed at the time was run as such a child, all 128 of them,
+and each exited by itself. So it was a spec still being written that day or a
+run whose script was killed; which one is not known.
+
+### What contains a run now
+
+A run is the nvim that runs plenary's harness (the runner), one child nvim per
+spec file, and whatever those start. `tests/helpers/containment.lua` is loaded
+by both tests inits, so it is in every nvim of a run however the run was
+started.
+
+| Layer | Where | What it ends |
+| --- | --- | --- |
+| Parent watch | every nvim that loads a tests init | Itself, once the process that started it is gone: `SIGTERM`, then `SIGKILL` 2 s later. The watch is on a thread of its own, because the nvim worth ending is often stuck in Lua and services neither a timer nor a signal. |
+| Harness | the runner | Each spec file it stops waiting for. It prints `Timed out after <n> ms, terminating: <spec>`, sends `SIGTERM`, prints what the spec wrote before it hung, and fails the run. It also starts every child with the runner's init, whichever `PlenaryBusted…` command was used. |
+| Sweep on exit | `scripts/run-plenary.sh` | Everything left of the run when the script returns, on a normal exit and on `INT`, `TERM` and `HUP`. Done by `scripts/reap-test-run.sh`. |
+| Guard | a `reap-test-run.sh watch` process the runner leaves in a session of its own | The same sweep, once the runner is gone. This is what still works when the runner or the script got `SIGKILL`. |
+
+The sweep finds a run two ways. The runner leads a process group when the
+script started it, and the kernel keeps that list. And every process of the
+run inherits `NVIM_TEST_RUN`, which follows it into another session and
+outlives its parent; `ps -E` reads it back. Both are the run's own, so runs
+going on at the same time do not touch each other (two unit lanes, the e2e lane
+and the containment check were run at once to confirm it). A run started from
+inside another gets a value nested in the outer one, so the outer sweep takes
+it too.
+
+Signals go `SIGTERM` first and `SIGKILL` after 2 s. An nvim that can still act
+on the first runs its exit hooks, which is where the prettierd daemons above
+are stopped. Both tests inits turn the swapfile off, and the children of a run
+now always load one, so an nvim ended by `SIGKILL` leaves no swapfile behind.
+
+Run one spec with `make test-file FILE=tests/spec/<lane>/<name>_spec.lua`.
+`NVIM_TEST_TIMEOUT_MS` raises plenary's 50 s for a slow one.
+
+`make test-containment` (part of `make test`) is the regression check:
+`tests/containment/check.lua` runs specs that never finish through the script,
+through `make test-file`, and through both `PlenaryBusted…` commands typed by
+hand. One fixture errors outside `describe()`, one loops for ever, one starts a
+detached nvim of its own. Each run is ended by its own timeout, by `INT`,
+`TERM`, `HUP` or `KILL`, or by killing the shell above it, and the check fails
+if a process of the run is alive 15 s later, or 1 s later where the script was
+there to sweep. Each layer was switched off in turn to see the check fail
+without it. For the parent watch that takes a sandbox: where `ps` works the
+guard covers for it.
+
+### Limits
+
+- Reading environments takes BSD `ps -E`. An agent's command sandbox denies
+  `ps`, and on Linux it has no such flag. The sweep then covers the process
+  group only. The parent watch needs neither, so every nvim that loaded a tests
+  init still goes; what can be left is a process a spec started in another
+  session with no tests init (a nested `nvim -u NONE`, a daemon), and only when
+  the run was killed. The check says so and leaves that fixture out when it
+  cannot use `ps`.
+- A process started with a cleared environment carries no mark. Nothing in the
+  suite does that.
+- A run started with neither tests init (`nvim --headless -c "PlenaryBusted…"`
+  on the real config) has none of this.
+
+### Checking a machine
+
+```sh
+ps -axo pid,ppid,etime,command | awk '$2 == 1' | grep 'nvim.* --headles[s]'
+```
+
+lists headless nvims that belong to nobody. The bracket keeps the pattern from
+matching the command line it was typed in, which otherwise reports one process
+too many.

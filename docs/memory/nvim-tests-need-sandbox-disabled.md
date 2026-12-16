@@ -11,4 +11,10 @@ The smoke and e2e tiers (`make test-smoke`, `make test-e2e`, anything spawning a
 
 **Why:** sandbox write-denials, not config or test regressions — the suite is fully green (unit + smoke 41 + e2e 20) when run normally.
 
-**How to apply:** run `make test`, `make test-smoke`, `make test-e2e`, `make test-lsp` (and single-spec `PlenaryBustedFile` runs) with `dangerouslyDisableSandbox: true`. Pure-lua `make test-unit` runs fine inside the sandbox. The e2e suite is the refactor golden net — see [[docs/superpowers/refactoring]].
+**How to apply:** run `make test`, `make test-smoke`, `make test-e2e`, `make test-lsp` and `make test-file` with `dangerouslyDisableSandbox: true`. The e2e suite is the refactor golden net — see [[docs/superpowers/refactoring]].
+
+What the sandbox does to each lane, as of 2026-12-14:
+
+- The unit lane boots there but is not clean: the same 8 examples failed with and without local changes (two clipboard cases in `tests/spec/unit/review_comments_spec.lua`, six file-watch cases in `tests/spec/unit/git_head_spec.lua`) and the other 1445 passed. Do not read those 8 as a regression.
+- A child on the full init dies before its spec starts, with `vim/loader ... EPERM ... luac`: it cannot write its bytecode cache.
+- `make test-containment` runs in a reduced form and says what it left out. `ps` is denied there, so the sweep by `NVIM_TEST_RUN` sees nothing and only the process group and each nvim's own parent watch contain a run ([[docs/leak-diagnostics]]).

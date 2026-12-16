@@ -253,7 +253,7 @@ The Python-specific docs are almost entirely about **diagnostics noise**: the pe
   - `tests/spec/unit/formatters_spec.lua` covers the black vs ruff_format choice. The docs/devdocs unit specs cover the Python adapter (fixtures under `tests/fixtures/devdocs/python~3.10/`).
 - The treesitter e2e cases are lua, typescript, terraform, graphql, fga, tiltfile and zig. Python is not among them. — [tests/spec/e2e/treesitter_spec.lua:21-70](../../../tests/spec/e2e/treesitter_spec.lua)
 - `tests/spec/unit/tagstack_spec.lua` tests the definition stack with plain buffers, not against pyright. — [tests/spec/unit/tagstack_spec.lua:19-210](../../../tests/spec/unit/tagstack_spec.lua)
-- A repo memory notes that e2e tests opening `.py` files need `minimal_init='tests/full_init.lua'` or only bundled parsers attach. — [docs/memory/nvim-e2e-single-file-needs-minimal-init.md:25-29](../../memory/nvim-e2e-single-file-needs-minimal-init.md)
+- A repo memory noted that e2e tests opening `.py` files need `minimal_init='tests/full_init.lua'` or only bundled parsers attach. The note has since been folded into the harness constraints of [docs/superpowers/testing.md](../../superpowers/testing.md); `make test-file` passes the init on.
 
 ### Inferences
 - Python support so far has been driven by one pain point, Pydantic diagnostic noise, plus docs lookup. Navigation in large Python codebases has had no dedicated design work. That fits the user's complaint.

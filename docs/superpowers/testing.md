@@ -67,8 +67,9 @@ that step's stderr instead of discarding it like the others.
 
 ## The suite
 
-Four tiers. `make test` runs the first three; the LSP lane is excluded because it
-needs real language servers on `PATH`.
+Four tiers. `make test` runs the first three, then the containment check
+(`make test-containment`); the LSP lane is excluded because it needs real
+language servers on `PATH`.
 
 | Tier | Harness | Files | Examples | What it proves |
 | --- | --- | --- | --- | --- |
@@ -81,9 +82,14 @@ Green as of 2026-07-31: 76 spec files, 914 examples, `make lint` clean.
 
 Every target goes through `scripts/run-plenary.sh` rather than invoking
 `PlenaryBustedDirectory` directly. Plenary spawns one child `nvim` per spec file
-and never reaps children that outlive the parent, so a hung spec leaks an orphan.
-The script runs the parent in its own process group and `SIGKILL`s whatever
-survives.
+and quits without ending the ones still running, and a headless `nvim` does not
+exit with its parent, so a hung spec used to leak an orphan. The script runs the
+harness in its own process group and, on its way out, has
+`scripts/reap-test-run.sh` end that group and every process that inherited the
+run's `NVIM_TEST_RUN`. `tests/helpers/containment.lua`, loaded by both inits,
+covers a run whose script was killed or never used. A spec the harness gives up
+on is named in the output (`Timed out after <n> ms, terminating: <spec>`) and
+fails the run. [leak-diagnostics.md](../leak-diagnostics.md) has the details.
 
 ### The slow lane
 
@@ -122,9 +128,13 @@ These cost real time to rediscover.
   tier is pure enough to survive but disable it for all of them anyway.
 - **ShaDa is off on purpose.** Both init scripts set `shadafile = "NONE"` so
   buffer-loading specs never touch the real ShaDa. Do not "fix" it.
-- **Running one e2e spec directly needs the full init**, or only bundled parsers
-  attach and the Python/HTML/TypeScript cases time out:
-  `-c "PlenaryBustedFile <spec> { minimal_init = 'tests/full_init.lua' }"`.
+- **Run one spec with `make test-file FILE=<spec>`.** It picks the init the
+  spec's lane uses and passes it on to the child. A child without the full init
+  attaches only the bundled parsers, so the Python/HTML/TypeScript cases time
+  out; that is what the old recipes (`PlenaryBustedFile`, or
+  `PlenaryBustedDirectory` without `minimal_init`) produced, along with orphaned
+  children. Both tests inits now give the child the runner's init whichever
+  command is used, but the make target is the supported way.
 - **Headless Neovim cannot enter insert mode in a telescope prompt**, and
   `CursorMoved` never fires in a `-c luafile` script context because input is
   never drained. Call `nvim_exec_autocmds`, or the module function directly,

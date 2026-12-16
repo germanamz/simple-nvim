@@ -65,4 +65,4 @@ colour distinctness, dispatch, overlap precedence, and the no-crash reload
 regression in `tests/spec/e2e/nvim_tree_decorators_spec.lua`.
 
 See [[docs/nvim-tree-git]], [[nvim-tests-need-sandbox-disabled]],
-[[nvim-e2e-single-file-needs-minimal-init]].
+[[docs/superpowers/testing]].

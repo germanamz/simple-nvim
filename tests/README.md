@@ -14,21 +14,38 @@ Populates `~/.local/share/nvim/lazy/` with all plugins at the revisions pinned i
 
 | Command          | What it runs                                         |
 | ---------------- | ---------------------------------------------------- |
-| `make test`      | unit + smoke + e2e (the default fast lane)           |
+| `make test`      | unit + smoke + e2e, then the containment check (the default fast lane) |
 | `make test-unit` | unit tests against the plenary-only minimal harness  |
 | `make test-smoke`| smoke tests against the full init (no real LSP)      |
 | `make test-e2e`  | end-to-end tests against the full init               |
 | `make test-lsp`  | slow LSP end-to-end tests (excluded from `make test`)|
 | `make test-mod`  | the Claude Code mods' own tests, via `claude plugin test` (excluded from `make test`)|
+| `make test-file FILE=…` | one spec file, with the init its lane uses  |
+| `make test-containment` | checks that no way of running or ending a run leaves a process behind |
 
 ### Running a single spec file
 
 ```sh
-nvim --headless -u tests/full_init.lua \
-  -c "PlenaryBustedFile tests/spec/<dir>/<file>_spec.lua"
+make test-file FILE=tests/spec/<dir>/<file>_spec.lua
 ```
 
-Use `tests/minimal_init.lua` instead for files under `tests/spec/unit/`.
+The file runs the way its lane runs it: `scripts/run-plenary.sh` picks `tests/minimal_init.lua` for a spec under `tests/spec/unit/` and `tests/full_init.lua` for any other, and the child gets the same init. To give a slow spec longer than plenary's 50 s, set `NVIM_TEST_TIMEOUT_MS`:
+
+```sh
+NVIM_TEST_TIMEOUT_MS=120000 make test-file FILE=tests/spec/e2e-lsp/leanls_spec.lua
+```
+
+This is the only supported way to run one spec. Do not type `nvim --headless -c "PlenaryBusted…"` yourself: a run started that way is still contained (see below), but it skips the script's process group and its sweep on the way out, so cleanup happens a moment after the command returns instead of before.
+
+### No run leaves a process behind
+
+A headless `nvim` does not exit when its parent does, and plenary quits without ending the spec children it stopped waiting for. A spec that never reaches plenary's `:cquit` (an error outside `describe()`, a wait that never returns, a loop) used to leave its child running for good once the run was over. Three things now prevent that, and `make test-containment` fails if any of them stops working:
+
+- Every `nvim` that loads a tests init exits once the process that started it is gone, even when its main thread is stuck in Lua (`tests/helpers/containment.lua`).
+- The `nvim` running the harness names each spec it gives up on (`Timed out after 50000 ms, terminating: <spec>`), ends it, and fails the run. What the spec printed before it hung follows, and usually says why.
+- `scripts/reap-test-run.sh` ends everything else the run started: on the way out of `scripts/run-plenary.sh`, and from a guard process the runner leaves behind, which still does it when the runner or the script is killed with `SIGKILL`.
+
+Kills are scoped to the run: its process group, and the processes that inherited its `NVIM_TEST_RUN` value. Other runs going on at the same time are left alone. `docs/leak-diagnostics.md` has the history and the limits.
 
 ## Updating pins
 
@@ -45,7 +62,11 @@ tests/
 ├── README.md             — this file
 ├── minimal_init.lua      — plenary-only harness (unit tests)
 ├── full_init.lua         — real init.lua + lazy-resolved plugin specs (smoke, e2e, e2e-lsp)
+├── containment/
+│   ├── check.lua         — `make test-containment`: specs that never finish, run and ended every way
+│   └── fixtures/         — those specs (not part of any lane)
 ├── helpers/
+│   ├── containment.lua   — loaded by both inits: no nvim of a run outlives it
 │   ├── nvim_env.lua      — isolated XDG dirs; symlinks the host's lazy cache
 │   ├── wait.lua          — vim.wait wrappers (wait_for, wait_for_buffer, wait_for_event)
 │   ├── keymap_probe.lua  — resolve a keymap to its callback/rhs without firing it
