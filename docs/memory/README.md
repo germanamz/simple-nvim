@@ -4,7 +4,7 @@ What coding agents have learned working on this config, one fact per file.
 Every session starts with this index (it is pinned in `tusk.toml`), so add a
 line here for each new memory. `CLAUDE.md` has the rules for writing one.
 
-- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e/test-file fail under Claude Code's sandbox (swap/parser/git writes); run with sandbox off. The unit lane boots there with 8 known failures.
+- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e/test-lsp fail under Claude Code's sandbox (cache/parser/git writes); run with sandbox off. test-unit and test-containment pass inside it.
 - [[nvim-test-lsp-needs-mason-path|Nvim test-lsp needs mason PATH]] — plain make test-lsp self-skips as pending (exit 0); prepend ~/.local/share/nvim/mason/bin to PATH to exercise the real server.
 - [[nvim-pty-probe-for-blink|Nvim pty probe for blink]] — verify blink menus/snippets in a real TUI via Python pty + --listen/--remote-expr; needs a draining reader thread or RPC deadlocks; `[` trigger vs mini.pairs finding.
 - [[nvim-headless-no-insert-in-prompt|Nvim headless can't insert in prompt]] — headless e2e can't enter insert, and CursorMoved never fires in a script context (input is never drained); use nvim_exec_autocmds, or a PTY + --remote-send for real keys.
@@ -40,4 +40,4 @@ line here for each new memory. `CLAUDE.md` has the rules for writing one.
 - [[nvim-tmux-probe|Nvim tmux probe]] — drive a real nvim TUI through a private tmux server (send-keys -l, capture-pane -p, scratch XDG state/cache); no reader thread, simpler than the pty recipe.
 - [[nvim-tempdir-gone-before-vimleavepre|Nvim temp dir is gone before VimLeavePre on a signal exit]] — SIGTERM/SIGHUP delete the temp dir (and stdpath("run")) before the exit autocmds; keep hook state under stdpath("state") by pid; test with a signalled child, not :qa.
 - [[mason-bin-not-on-path-at-startup|Mason's bin dir is not on PATH at startup]] — mason.nvim adds it on the first file, so a mason tool spawned from init.lua raises ENOENT; the slow lane hides it unless the child's PATH is stripped.
-- [[process-probe-matches-itself|A process probe matches its own command line]] — `ps | grep` from an agent's `zsh -c` counts the shell when the command text holds the pattern; bracket the pattern, capture ps first; in the sandbox only `kill -0` on a recorded pid works.
+- [[process-probe-matches-itself|A process probe matches its own command line]] — `ps | grep` from an agent's `zsh -c` counts the shell when the command text holds the pattern; bracket the pattern, capture ps first; in the sandbox use `kill -0` on a recorded pid or `process_table.lua`.

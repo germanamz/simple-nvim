@@ -43,6 +43,19 @@ Buffer-local keymaps are set from a single `LspAttach` autocmd.
 Create `lua/plugins/<name>.lua` returning a lazy.nvim spec table. lazy.nvim
 picks it up automatically — no imports needed.
 
+## Running tests
+
+- `make test-unit`, `make test-smoke`, `make test-e2e`, `make test-lsp`; `make test`
+runs the first three and then `make test-containment`.
+- One spec: `make test-file FILE=tests/spec/<lane>/<name>_spec.lua`. It is the only
+supported way. Never type `nvim --headless -c "PlenaryBusted…"`: without a
+tests init it does not start, and its nvim stays open for good.
+- Inside the command sandbox only `make test-unit`, `make test-file` on a unit
+spec and `make test-containment` work. Run the rest with it disabled.
+- After changing `tests/helpers/containment.lua`, either tests init or the scripts
+behind them, run `make test-containment` inside the sandbox and outside.
+- Details: `tests/README.md`; traps: `docs/superpowers/testing.md`.
+
 ## Memory and docs (tusk)
 
 The repo is a [tusk](https://github.com/germanamz/tusk) vault: `tusk.toml`

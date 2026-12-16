@@ -2,7 +2,7 @@
 type: memory
 title: "A process probe matches its own command line"
 kind: reference
-description: "ps | grep from an agent's shell command counts the shell itself when the command text contains the pattern; bracket the pattern and capture ps first. In the sandbox only kill -0 on a recorded pid works."
+description: "ps | grep from an agent's shell command counts the shell itself when the command text contains the pattern; bracket the pattern and capture ps first. In the sandbox use kill -0 on a recorded pid, or the kernel's process table through ffi."
 ---
 
 # A process probe matches its own command line
@@ -23,11 +23,16 @@ containment check. Three times a count came back as 1 with nothing left.
 - Inside the command sandbox `ps`, `pgrep` and `nvim_get_proc()` are all
   denied, so a probe there reports nothing at all (see
   [[sandbox-hides-live-nvim-sockets]]). Signals to processes the same command
-  started do work: `kill -0` on a pid recorded when the process came up is the
-  probe that works in both places.
+  started do work: `kill -0` on a pid recorded when the process came up works in
+  both places. So does `tests/helpers/process_table.lua`, which reads arguments
+  and environments from the kernel. It sees only what the same command started,
+  and no environment for the programs macOS ships.
 - `$PIPESTATUS` is bash. These commands run in zsh, where it is `$pipestatus`
   and counts from 1.
 
 `tests/containment/check.lua` follows a run both ways, by the pids its fixtures
-record and by a marker in the environment read back with `ps -E`. See
+record and by a marker in the environment, read back with `ps -E` or from the
+kernel where `ps` is denied. It looks for that marker as plain text, so a
+scenario's directory must never be the beginning of another's: one scenario
+once claimed, and killed, the processes of the next. See
 [[docs/leak-diagnostics]].

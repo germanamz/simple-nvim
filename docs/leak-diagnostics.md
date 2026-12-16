@@ -246,11 +246,25 @@ started.
 The sweep finds a run two ways. The runner leads a process group when the
 script started it, and the kernel keeps that list. And every process of the
 run inherits `NVIM_TEST_RUN`, which follows it into another session and
-outlives its parent; `ps -E` reads it back. Both are the run's own, so runs
-going on at the same time do not touch each other (two unit lanes, the e2e lane
-and the containment check were run at once to confirm it). A run started from
-inside another gets a value nested in the outer one, so the outer sweep takes
-it too.
+outlives its parent. `scripts/test-run-members.lua` reads it back from each
+process's environment. Both are the run's own, so runs going on at the same time
+do not touch each other (two unit lanes, the e2e lane and the containment check
+were run at once to confirm it). A run started from inside another gets a value
+nested in the outer one, so the outer sweep takes it too.
+
+Reading environments does not go through `ps`, which is setuid root and which an
+agent's command sandbox refuses to start. `tests/helpers/process_table.lua` asks
+the kernel instead: `proc_listallpids` and `sysctl(KERN_PROCARGS2)` through
+LuaJIT's `ffi` on macOS, `/proc` on Linux. In the sandbox those calls answer for
+the processes the same command started and refuse every other one, which is all a
+sweep needs. Two things came with the change:
+
+- A process is matched by a variable in its environment, not by text in a line
+  of `ps` output. The old match also took a process that only mentioned the
+  run's `NVIM_TEST_RUN=...` in its arguments, as the shell of an agent does when
+  it typed the value, and ended it.
+- No pid is kept. A process is signalled in the moment its environment has been
+  read, so there is no list that could go stale and point at a reused pid.
 
 Signals go `SIGTERM` first and `SIGKILL` after 2 s. An nvim that can still act
 on the first runs its exit hooks, which is where the prettierd daemons above
@@ -264,26 +278,58 @@ Run one spec with `make test-file FILE=tests/spec/<lane>/<name>_spec.lua`.
 `tests/containment/check.lua` runs specs that never finish through the script,
 through `make test-file`, and through both `PlenaryBusted…` commands typed by
 hand. One fixture errors outside `describe()`, one loops for ever, one starts a
-detached nvim of its own. Each run is ended by its own timeout, by `INT`,
-`TERM`, `HUP` or `KILL`, or by killing the shell above it, and the check fails
-if a process of the run is alive 15 s later, or 1 s later where the script was
-there to sweep. Each layer was switched off in turn to see the check fail
-without it. For the parent watch that takes a sandbox: where `ps` works the
-guard covers for it.
+detached nvim of its own, one dies of `SIGTERM` instead of catching it. Each run
+is ended by its own timeout, by `INT`, `TERM`, `HUP` or `KILL`, or by killing the
+shell above it, and the check fails if a process of the run is alive 15 s later,
+or 1 s later where the script was there to sweep. Each layer, and the lookup the
+sweep works by, was switched off in turn, inside the sandbox and outside, to see
+the check fail without it. The guard covers for a missing parent watch, so one
+scenario runs without a guard. A machine that goes to sleep during the check
+fails it.
+
+### The part of plenary this leans on
+
+The harness layer is `adopt_harness` in `tests/helpers/containment.lua`. It wraps
+`test_directory`, `test_file` and `Job.join`, and reads or sets four fields of a
+job (`handle`, `is_shutdown`, `nvim_busted_path`, `code`). Plenary promises none
+of them. The wrap stays, for two reasons:
+
+- A runner of our own would not end the reliance. The children still run their
+  spec through `plenary.busted`, and the `PlenaryBusted…` commands come from
+  plenary's own plugin file and call its harness module, so a runner would have
+  to take that module's place to be reached by them.
+- It would be more code than the wrap, for the same result: start the children,
+  collect what they print, wait, and turn exit codes into one.
+
+What the wrap needs is a check when plenary moves. `make update` is the only
+thing that moves it, and it now ends with `make test-containment`. To see that
+the check notices, each of those names was renamed in a copy of plenary in turn:
+every one made it fail. `code` did not at first, which is why one fixture dies of
+its signal.
 
 ### Limits
 
-- Reading environments takes BSD `ps -E`. An agent's command sandbox denies
-  `ps`, and on Linux it has no such flag. The sweep then covers the process
-  group only. The parent watch needs neither, so every nvim that loaded a tests
-  init still goes; what can be left is a process a spec started in another
-  session with no tests init (a nested `nvim -u NONE`, a daemon), and only when
-  the run was killed. The check says so and leaves that fixture out when it
-  cannot use `ps`.
+- macOS gives out no environment for the programs it ships (`/bin/sh`,
+  `/bin/sleep`), and `ps -E` never showed one either. One that a spec starts in a
+  session of its own, and that does not end by itself, is not found. A shell
+  between a spec and an nvim is no obstacle: the nvim inherits the mark.
+- On a system that is neither macOS nor Linux, or with an nvim built without
+  LuaJIT's `ffi` on macOS, the sweep covers the process group only. The check
+  then says so and leaves the detached fixture out.
+- Linux was tested in a Debian container, with no sandbox: the whole check
+  passes there, and the unit, smoke and e2e lanes leave nothing behind.
 - A process started with a cleared environment carries no mark. Nothing in the
-  suite does that.
-- A run started with neither tests init (`nvim --headless -c "PlenaryBusted…"`
-  on the real config) has none of this.
+  suite does that. On 2026-12-16 all four lanes were run with every descendant
+  followed by parent pid, about 6000 of them, and only the sweep's own helper
+  was without it. `nvim-lint` does clear the environment for a linter that sets
+  `env`; `eslint_d`, the one configured here, does not set it.
+- A run on the real config has none of this, but it does not start either.
+  `nvim --headless -c "PlenaryBustedDirectory ..."` with no `-u` answers
+  `E492: Not an editor command`, because nothing loads plenary at startup. The
+  nvim then stays open, as any headless nvim without a `qa` does, so end it.
+  The commands appear once Telescope or another plugin has pulled plenary in, and
+  `:lua require("plenary.test_harness")` does the same; neither happens by
+  accident, so `init.lua` carries no guard against it.
 
 ### Checking a machine
 

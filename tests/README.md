@@ -37,6 +37,10 @@ NVIM_TEST_TIMEOUT_MS=120000 make test-file FILE=tests/spec/e2e-lsp/leanls_spec.l
 
 This is the only supported way to run one spec. Do not type `nvim --headless -c "PlenaryBusted…"` yourself: a run started that way is still contained (see below), but it skips the script's process group and its sweep on the way out, so cleanup happens a moment after the command returns instead of before.
 
+### In an agent's command sandbox
+
+`make test-unit`, `make test-file` on a unit spec and `make test-containment` work there. The unit lane exits 0 with the file-watch cases of `tests/spec/unit/git_head_spec.lua` pending: macOS serves directory watches through FSEvents, which the sandbox denies. The containment check skips the scenarios on the full init, which cannot write its bytecode cache there. Every other lane needs the sandbox off.
+
 ### No run leaves a process behind
 
 A headless `nvim` does not exit when its parent does, and plenary quits without ending the spec children it stopped waiting for. A spec that never reaches plenary's `:cquit` (an error outside `describe()`, a wait that never returns, a loop) used to leave its child running for good once the run was over. Three things now prevent that, and `make test-containment` fails if any of them stops working:
@@ -53,7 +57,7 @@ Kills are scoped to the run: its process group, and the processes that inherited
 make update
 ```
 
-Bumps `lazy-lock.json`, `mason-tool-versions.lock`, and `parser-revisions.lua` to current versions. Review the diff and commit.
+Bumps `lazy-lock.json`, `mason-tool-versions.lock`, and `parser-revisions.lua` to current versions, then runs `make test-containment`, because containment wraps parts of plenary that an update can change. Review the diff and commit.
 
 ## Layout
 
@@ -67,6 +71,7 @@ tests/
 │   └── fixtures/         — those specs (not part of any lane)
 ├── helpers/
 │   ├── containment.lua   — loaded by both inits: no nvim of a run outlives it
+│   ├── process_table.lua — every readable process with its arguments and environment, without `ps`
 │   ├── nvim_env.lua      — isolated XDG dirs; symlinks the host's lazy cache
 │   ├── wait.lua          — vim.wait wrappers (wait_for, wait_for_buffer, wait_for_event)
 │   ├── keymap_probe.lua  — resolve a keymap to its callback/rhs without firing it

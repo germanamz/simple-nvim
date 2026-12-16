@@ -24,8 +24,9 @@ exactly one pin file, so "what pins X?" is grep-answerable.
 | Test runtime | `NVIM_BOOTSTRAP=0` + scrubbed `$HOME`/`$XDG_*` via `tests/helpers/nvim_env.lua` | `init.lua` skips `lazy.setup` when the env var is `"0"`; specs run against the pre-warmed cache, symlinked in. No downloads during a test run |
 
 The consequence is that plugin and server updates stop being automatic.
-`make update` is the deliberate ritual: it bumps all three lock files at once and
-leaves the diff staged for review. `make warm` (alias `make sync`) makes a
+`make update` is the deliberate ritual: it bumps all three lock files at once,
+checks that a test run is still contained (`make test-containment`) and
+leaves the diff for review. `make warm` (alias `make sync`) makes a
 machine match the committed pins. `make check` verifies without installing
 anything and exits non-zero on the first drift.
 
@@ -121,11 +122,24 @@ finds it.
 
 These cost real time to rediscover.
 
-- **Run `make test-*` with the agent command sandbox disabled.** The smoke and
-  e2e tiers spawn headless Neovim that writes swap files, parsers and git state
-  outside a sandbox allowlist. Failures under a sandbox are environment errors
-  (`E303`, "not writable", git-status mismatches), not logic errors. The unit
-  tier is pure enough to survive but disable it for all of them anyway.
+- **Run the smoke, e2e and LSP tiers with the agent command sandbox disabled.**
+  They spawn headless Neovim that writes its bytecode cache, parsers and git
+  state outside a sandbox allowlist. Failures under a sandbox are environment
+  errors (`EPERM` from `vim/loader`, "not writable", git-status mismatches), not
+  logic errors. `make test-unit` and `make test-containment` work inside it.
+- **A directory watch fails quietly in the sandbox.** `fs_event:start()` returns 0
+  and the callback then gets `EMFILE`: the sandbox denies the FSEvents service,
+  and libuv reports that as too many open files. A watch on a single file uses
+  kqueue and works. `tests/spec/unit/git_head_spec.lua` probes for the refusal
+  and marks its watch cases pending; anywhere else they run.
+- **Give a spec its own clipboard.** The real one is shared with every other run
+  and denied in the sandbox. `tests/spec/unit/review_comments_spec.lua` sets
+  `g:clipboard` to a pair of Lua functions and reloads the provider.
+- **`vim.wait` can report a timeout for a condition that holds.** It checks its
+  deadline before it looks again, so one event that takes longer than the limit
+  (a stall on a busy machine) ends the wait unseen. `wait_for` in
+  `tests/helpers/wait.lua` takes a last look; use it rather than a bare
+  `vim.wait` with a short limit.
 - **ShaDa is off on purpose.** Both init scripts set `shadafile = "NONE"` so
   buffer-loading specs never touch the real ShaDa. Do not "fix" it.
 - **Run one spec with `make test-file FILE=<spec>`.** It picks the init the
