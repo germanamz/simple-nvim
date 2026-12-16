@@ -9,15 +9,16 @@
 # two ways:
 #
 #   <group>  the process group the runner leads when run-plenary.sh started it,
-#            0 when it leads none. The kernel keeps that list, so it needs no
-#            `ps`, and a pid cannot be reused while its group has members.
+#            0 when it leads none. The kernel keeps that list, and a pid cannot
+#            be reused while its group has members.
 #   <run>    the value of NVIM_TEST_RUN in the environment each process of the
 #            run was started with. Unlike the group it follows a process into a
 #            session of its own, which is where jobstart() puts its children,
 #            and it outlives the parent. A nested run's value is its parent's
 #            plus a dot and more, so sweeping a run takes the runs inside it.
-#            Reading environments takes BSD `ps -E`; where that is missing or
-#            denied (Linux, a command sandbox) the sweep covers the group only.
+#            test-run-members.lua finds them, without `ps`, which a command
+#            sandbox denies. Where it cannot (it knows macOS and Linux) the
+#            sweep covers the group only.
 #
 # `sweep` ends them now: SIGTERM first, so each nvim runs its exit hooks, then
 # SIGKILL after 2 s for what is stuck in Lua and never acts on the first.
@@ -38,36 +39,19 @@ fi
 mode=$1 run=$2 group=$3
 shift 3
 
-# "<pid> <command line>" for each process of the run that `ps` can show.
+members_script=$(dirname "$0")/test-run-members.lua
+
+# "<pid> <command line>" for each process of the run; given a signal, sends it
+# to each as well. The runner names its own nvim for the guard it leaves, since
+# a run need not have been started from PATH.
 members() {
-  local out
-  out=$(ps -axEww -o pid=,pgid=,command= 2>/dev/null) || return 0
-  printf '%s\n' "$out" | awk -v tag=" NVIM_TEST_RUN=$run" -v group="$group" -v self="$$" '
-    $1 == self { next }
-    { hit = (group != 0 && $2 == group) }
-    !hit {
-      rest = $0
-      while ((at = index(rest, tag)) > 0) {
-        rest = substr(rest, at + length(tag))
-        next_char = substr(rest, 1, 1)
-        if (next_char == "" || next_char == " " || next_char == ".") { hit = 1; break }
-      }
-    }
-    hit {
-      line = $0
-      sub(/^ *[0-9]+ +[0-9]+ +/, "", line)
-      # The environment follows the arguments: stop at its first name.
-      if (match(line, / [A-Z_][A-Z0-9_]*=/)) line = substr(line, 1, RSTART - 1)
-      print $1, line
-    }'
+  NVIM_LOG_FILE=/dev/null "${REAP_NVIM:-nvim}" -u NONE -i NONE -n \
+    -l "$members_script" "$run" "$group" "$@" 2>/dev/null
 }
 
 signal() {
-  local pids
   [ "$group" != 0 ] && kill "-$1" -- "-$group" 2>/dev/null
-  pids=$(members | cut -d' ' -f1)
-  # shellcheck disable=SC2086  # one word per pid
-  [ -n "$pids" ] && kill "-$1" $pids 2>/dev/null
+  members "$1" >/dev/null
   return 0
 }
 

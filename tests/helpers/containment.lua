@@ -56,7 +56,7 @@ local function leave_a_guard()
   local pid = uv.os_getpid()
   run = run or ("%d-%d"):format(pid, os.time())
   -- run-plenary.sh starts the runner as the leader of a process group, which
-  -- the guard can then signal without needing `ps`.
+  -- the guard can then signal as one.
   local group = vim.env.NVIM_TEST_OWN_GROUP == "1" and pid or 0
 
   -- The guard must not carry the mark it sweeps by.
@@ -66,6 +66,7 @@ local function leave_a_guard()
       env[#env + 1] = name .. "=" .. value
     end
   end
+  env[#env + 1] = "REAP_NVIM=" .. vim.v.progpath
   -- Detached: a session of its own, out of reach of whatever is aimed at the
   -- run's process group or terminal.
   local guard, err = uv.spawn("/bin/bash", {

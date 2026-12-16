@@ -11,14 +11,17 @@
 -- A process is the run's when it recorded its pid on the way up, or when it
 -- carries the scenario's directory in its environment or command line: every
 -- descendant inherits NVIM_CONTAINMENT_CHECK, whatever session or process group
--- it ends up in. The second test needs `ps`, which an agent's command sandbox
--- denies. There the check says so, leaves out the fixture only `ps` can see, and
--- skips the scenarios on the full init, which cannot boot in a sandbox at all.
+-- it ends up in. The second test uses `ps`, which is not what the sweep under
+-- test uses, so a mistake in one does not hide in the other. An agent's command
+-- sandbox denies `ps`; the check then reads the process table the way the sweep
+-- does and the recorded pids are the independent witness. The scenarios on the
+-- full init are skipped where that cannot write its cache, as in a sandbox.
 
 local uv = vim.uv
 
 local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
 local repo = vim.fn.fnamemodify(here, ":h:h")
+local process_table = dofile(repo .. "/tests/helpers/process_table.lua")
 local nvim = vim.v.progpath
 
 local MINIMAL = "tests/minimal_init.lua"
@@ -44,9 +47,10 @@ local LABELS = {
   wedged = { "wedged" },
   nested = { "nested", "nested_child" },
   passing = { "passing" },
+  signalled = { "signalled" },
 }
 -- Fixtures whose leftovers can only be found by reading process environments.
-local NEEDS_PS = { nested = true }
+local NEEDS_ENVIRONMENTS = { nested = true }
 
 local HANGS = { "idle", "wedged", "nested" }
 
@@ -95,6 +99,9 @@ end
 -- swept_on_return:    the script lived to its end, so its own sweep ran: every
 --                      nvim of the run is gone by the time it returns, not
 --                      a moment later when the guard gets to it.
+-- unguarded = true:   the runner is told that an ancestor already left a guard,
+--                      so nothing sweeps up after it: the run whose guard was
+--                      killed as well. Only the parent watch is left.
 -- expect = "pass":    the run exits 0.
 -- expect = "timeout": the run exits non-zero and names every spec it gave up on.
 -- kill = { signal, to }: once the fixtures are up, signal the process that was
@@ -105,6 +112,14 @@ local scenarios = {
   {
     name = "wrapper-timeout",
     specs = HANGS,
+    command = wrapper(MINIMAL),
+    expect = "timeout",
+    swept_on_return = true,
+  },
+  -- The only spec of its run, so nothing else can fail it.
+  {
+    name = "wrapper-signalled-timeout",
+    specs = { "signalled" },
     command = wrapper(MINIMAL),
     expect = "timeout",
     swept_on_return = true,
@@ -195,6 +210,14 @@ local scenarios = {
     command = direct(MINIMAL, busted_directory(MINIMAL)),
     kill = { "sigkill", "runner" },
   },
+  -- Not the nested fixture: it loads no tests init, so it has no parent watch.
+  {
+    name = "direct-sigkill-unguarded",
+    specs = { "idle", "wedged" },
+    command = direct(MINIMAL, busted_directory(MINIMAL)),
+    kill = { "sigkill", "runner" },
+    unguarded = true,
+  },
   {
     name = "direct-shell-sigkill",
     specs = HANGS,
@@ -238,7 +261,7 @@ end
 ---------------------------------------------------------------------------
 -- Looking at processes.
 
---- Every process with its environment, or nil where `ps` is denied.
+--- Every process with its environment, one per line, or nil where `ps` is denied.
 local function ps_snapshot()
   local co = coroutine.running()
   local ok = pcall(
@@ -259,14 +282,43 @@ local function ps_snapshot()
   return vim.split(res.stdout, "\n", { trimempty = true })
 end
 
+--- The same from the kernel, or nil where that cannot be read either.
+local function table_snapshot()
+  local lines = {}
+  local readable = process_table.each(function(process)
+    local words = { process.pid }
+    vim.list_extend(words, process.args)
+    vim.list_extend(words, process.env)
+    lines[#lines + 1] = table.concat(words, " ")
+  end)
+  return readable and lines or nil
+end
+
+-- Whichever of the two works here; nil when neither does.
+local snapshot
+
 -- Scenarios overlap and poll often; one listing serves them all for a moment.
 local listing = { at = -math.huge }
 local function processes()
   if uv.now() - listing.at > 400 then
-    local lines = ps_snapshot()
+    local lines = snapshot()
     listing = { at = uv.now(), lines = lines }
   end
   return listing.lines
+end
+
+--- The full init byte-compiles what it loads and dies where it may not.
+local function full_init_boots()
+  local dir = vim.fn.stdpath("cache") .. "/luac"
+  vim.fn.mkdir(dir, "p")
+  local probe = dir .. "/containment-check-probe"
+  local fd = uv.fs_open(probe, "w", 420)
+  if not fd then
+    return false
+  end
+  uv.fs_close(fd)
+  uv.fs_unlink(probe)
+  return true
 end
 
 local function alive(pid)
@@ -282,7 +334,6 @@ end
 
 ---------------------------------------------------------------------------
 
-local have_ps = false
 local root = vim.fn.tempname()
 
 local function read_pids(dir)
@@ -304,7 +355,7 @@ local function survivors(dir, pids)
       left[pid] = label
     end
   end
-  if have_ps then
+  if snapshot then
     for _, line in ipairs(processes() or {}) do
       if line:find(dir, 1, true) then
         local pid = tonumber(line:match("^%s*(%d+)"))
@@ -340,13 +391,15 @@ local function tail(path, lines)
 end
 
 local function run_scenario(s)
-  local dir = root .. "/" .. s.name
+  -- Looked for as plain text among other scenarios' processes, so no scenario's
+  -- directory may be the beginning of another's: hence the ending.
+  local dir = root .. "/" .. s.name .. ".run"
   vim.fn.mkdir(dir .. "/pids", "p")
   vim.fn.mkdir(dir .. "/specs", "p")
 
   local labels, files = {}, {}
   for _, name in ipairs(s.specs) do
-    if have_ps or not NEEDS_PS[name] then
+    if snapshot or not NEEDS_ENVIRONMENTS[name] then
       local file = ("%s/specs/%s_spec.lua"):format(dir, name)
       assert(uv.fs_copyfile(("%s/fixtures/%s_spec.lua"):format(here, name), file))
       files[#files + 1] = file
@@ -363,6 +416,10 @@ local function run_scenario(s)
     end
   end
   env[#env + 1] = "NVIM_CONTAINMENT_CHECK=" .. dir
+  if s.unguarded then
+    env[#env + 1] = "NVIM_TEST_RUN=" .. s.name
+    env[#env + 1] = "NVIM_TEST_GUARDED=" .. s.name
+  end
   -- A run that is meant to pass keeps plenary's own limit: it has nothing to
   -- sit out, and must not fail for being slow on a busy machine.
   if s.expect ~= "pass" then
@@ -502,6 +559,7 @@ for _, s in ipairs(scenarios) do
 end
 
 local failed, skipped, running, total = 0, 0, 0, #queue
+local full_boots = full_init_boots()
 
 local function report(s, verdict, detail)
   io.stdout:write(("  %-4s  %-34s %s\n"):format(verdict, s.name, detail))
@@ -511,9 +569,9 @@ end
 local function pump()
   while running < JOBS and #queue > 0 do
     local s = table.remove(queue, 1)
-    if s.full and not have_ps then
+    if s.full and not full_boots then
       skipped = skipped + 1
-      report(s, "skip", "the full init does not boot inside a command sandbox")
+      report(s, "skip", "the full init cannot write its cache here (a command sandbox?)")
     else
       running = running + 1
       resume(coroutine.create(function()
@@ -533,12 +591,17 @@ local function pump()
 end
 
 resume(coroutine.create(function()
-  have_ps = ps_snapshot() ~= nil
+  snapshot = ps_snapshot() and ps_snapshot or table_snapshot() and table_snapshot or nil
   io.stdout:write(("containment check: %d scenario(s)\n"):format(total))
-  if not have_ps then
+  if snapshot == table_snapshot then
     io.stdout:write(
-      "  note: `ps` is not usable here (a command sandbox?), so processes are followed by pid\n"
-        .. "        only and the nested fixture, which only `ps` can find, is left out\n"
+      "  note: `ps -E` does not work here (a command sandbox, or not macOS); reading the process\n"
+        .. "        table without it\n"
+    )
+  elseif not snapshot then
+    io.stdout:write(
+      "  note: process environments cannot be read here, so processes are followed by pid only\n"
+        .. "        and the nested fixture, which only its environment gives away, is left out\n"
     )
   end
   pump()
