@@ -15,7 +15,7 @@
 import type { Register } from 'claude-code'
 
 const BIN = "tusk"
-const VERSION = "v2.9.1"
+const VERSION = "v2.10.0"
 const BLOCK = 'tusk'
 const TIMEOUT_MS = 5000
 const REFS_TIMEOUT_MS = 3000
