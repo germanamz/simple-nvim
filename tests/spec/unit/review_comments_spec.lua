@@ -268,10 +268,33 @@ describe("config.review_comments.add over a visual selection", function()
 end)
 
 describe("config.review_comments.flush", function()
-  local buf
+  local buf, clipboard, saved_provider
 
+  --- (Re)load Neovim's clipboard provider, which reads g:clipboard only once.
+  local function load_provider()
+    vim.g.loaded_clipboard_provider = nil
+    vim.cmd("runtime autoload/provider/clipboard.vim")
+  end
+
+  -- A clipboard inside this nvim. The real one is shared by everything on the
+  -- machine, another run of this spec included, and a command sandbox denies it.
   before_each(function()
     rc.clear()
+    clipboard = { writes = 0, lines = {}, regtype = "v" }
+    local function copy(lines, regtype)
+      clipboard.writes = clipboard.writes + 1
+      clipboard.lines, clipboard.regtype = lines, regtype
+    end
+    local function paste()
+      return { clipboard.lines, clipboard.regtype }
+    end
+    saved_provider = vim.g.clipboard
+    vim.g.clipboard = {
+      name = "review_comments_spec",
+      copy = { ["+"] = copy, ["*"] = copy },
+      paste = { ["+"] = paste, ["*"] = paste },
+    }
+    load_provider()
   end)
 
   -- Same fixed name as the block above, so this buffer has to go before the
@@ -279,6 +302,8 @@ describe("config.review_comments.flush", function()
   -- duplicate.
   after_each(function()
     pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.g.clipboard = saved_provider
+    load_provider()
   end)
 
   --- Queue one comment on a fresh named buffer.
@@ -289,26 +314,12 @@ describe("config.review_comments.flush", function()
     rc.push(buf, 1, nil, "look here")
   end
 
-  --- Run `fn` with the `+` register saved and restored. The suite must not
-  --- clobber the clipboard of whoever is running it.
-  local function with_clipboard(fn)
-    local saved = vim.fn.getreg("+")
-    local ok, err = pcall(fn)
-    vim.fn.setreg("+", saved)
-    if not ok then
-      error(err)
-    end
-    return ok
-  end
-
   it("copies the payload to the clipboard and empties the queue", function()
     queued("sample.lua")
-    local copied
-    with_clipboard(function()
-      rc.flush()
-      copied = vim.fn.getreg("+")
-    end)
+    rc.flush()
 
+    assert.are.equal(1, clipboard.writes)
+    local copied = table.concat(clipboard.lines, "\n")
     assert.is_truthy(copied:find("@sample.lua#L1", 1, true))
     assert.is_truthy(copied:find("look here", 1, true))
     assert.are.equal(0, rc.count())
@@ -317,11 +328,11 @@ describe("config.review_comments.flush", function()
   -- An empty flush must leave the clipboard alone: <leader>as pressed with
   -- nothing queued would otherwise silently destroy whatever you had yanked.
   it("leaves the clipboard untouched when nothing is queued", function()
-    with_clipboard(function()
-      vim.fn.setreg("+", "precious")
-      rc.flush()
-      assert.are.equal("precious", vim.fn.getreg("+"))
-    end)
+    vim.fn.setreg("+", "precious")
+    assert.are.equal(1, clipboard.writes) -- the fake is what `+` reaches
+    rc.flush()
+    assert.are.equal(1, clipboard.writes)
+    assert.are.equal("precious", vim.fn.getreg("+"))
   end)
 end)
 

@@ -6,7 +6,9 @@ local INTERVAL = 20
 function M.wait_for(predicate, timeout, message)
   timeout = timeout or DEFAULT_TIMEOUT
   message = message or "predicate did not become true"
-  local ok = vim.wait(timeout, predicate, INTERVAL)
+  -- The last look matters: vim.wait gives up without one when a single slow
+  -- event used up the limit, even if that event made the condition true.
+  local ok = vim.wait(timeout, predicate, INTERVAL) or predicate()
   if not ok then
     error("wait_for timed out after " .. timeout .. "ms: " .. message, 2)
   end

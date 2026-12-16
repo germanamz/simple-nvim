@@ -1,8 +1,38 @@
 local nvim_env = require("helpers.nvim_env")
 local git_fixture = require("helpers.git_fixture")
 
+--- The error a directory watch gets here, or nil when watches work.
+---
+--- macOS serves them through FSEvents. A command sandbox denies that service:
+--- start() still succeeds, and the callback then gets EMFILE in place of any
+--- event. Only such a refusal counts. Where nothing arrives at all the cases
+--- below run, and fail.
+local function watch_refused()
+  local dir = vim.fn.tempname() .. "-watch-probe"
+  vim.fn.mkdir(dir, "p")
+  local called, refusal = false, nil
+  local handle = assert(vim.uv.new_fs_event())
+  handle:start(dir, {}, function(err)
+    called, refusal = true, refusal or err
+  end)
+  vim.fn.writefile({ "" }, dir .. "/touched")
+  vim.wait(3000, function()
+    return called
+  end, 5)
+  handle:close()
+  vim.fn.delete(dir, "rf")
+  return refusal
+end
+
 describe("config.git_head", function()
   local env_root, head, git, group, fired
+
+  -- For the cases that wait for a real file event.
+  local refused = watch_refused()
+  local it_watches = not refused and it
+    or function(desc)
+      pending(("%s (directory watches are refused here: %s)"):format(desc, refused))
+    end
 
   before_each(function()
     env_root = nvim_env.setup_isolated_env()
@@ -63,7 +93,7 @@ describe("config.git_head", function()
       assert.are.equal("main", head.get(repo))
     end)
 
-    it("fires HeadChanged with root and branch on an external checkout", function()
+    it_watches("fires HeadChanged with root and branch on an external checkout", function()
       local repo = new_repo()
       head.watch(repo)
       vim.fn.system({ "git", "-C", repo, "checkout", "-q", "-b", "feature" })
@@ -73,7 +103,7 @@ describe("config.git_head", function()
       assert.are.equal("feature", head.get(repo))
     end)
 
-    it("fires once per change even when watch is called twice", function()
+    it_watches("fires once per change even when watch is called twice", function()
       local repo = new_repo()
       head.watch(repo)
       head.watch(repo)
@@ -86,7 +116,7 @@ describe("config.git_head", function()
       assert.are.equal(1, #fired)
     end)
 
-    it("reports a detached HEAD as a nil branch", function()
+    it_watches("reports a detached HEAD as a nil branch", function()
       local repo = new_repo()
       head.watch(repo)
       vim.fn.system({ "git", "-C", repo, "checkout", "-q", "--detach" })
@@ -99,7 +129,7 @@ describe("config.git_head", function()
     -- The P3 correctness fix: a `git submodule update` checks out a different
     -- commit as a detached HEAD. The branch is nil before and after, so the old
     -- branch-name gate stayed silent; the gate now keys on the resolved sha.
-    it("fires when a detached HEAD moves between commits (submodule update)", function()
+    it_watches("fires when a detached HEAD moves between commits (submodule update)", function()
       local repo = git_fixture.repo({
         commits = {
           { files = { ["a.lua"] = "1\n" }, message = "c1" },
@@ -126,7 +156,7 @@ describe("config.git_head", function()
   end)
 
   describe("async check", function()
-    it("re-resolves HEAD on a change without a blocking git.head call", function()
+    it_watches("re-resolves HEAD on a change without a blocking git.head call", function()
       local repo = new_repo()
       head.watch(repo) -- seeds via git.head before the spy is installed
       local calls = 0
@@ -169,7 +199,7 @@ describe("config.git_head", function()
   end)
 
   describe("unwatch", function()
-    it("closes the handle and lets a re-watch install a fresh, live one", function()
+    it_watches("closes the handle and lets a re-watch install a fresh, live one", function()
       local repo = new_repo()
       head.watch(repo)
       local h1 = head._handle(repo)
