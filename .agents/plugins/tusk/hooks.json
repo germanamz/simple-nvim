@@ -1,0 +1,30 @@
+{
+  "tusk": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "tusk antigravity hook session-start --plugin-version v2.12.1",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tusk antigravity hook post-tool-use",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "tusk antigravity hook pre-invocation",
+        "timeout": 3
+      }
+    ]
+  }
+}

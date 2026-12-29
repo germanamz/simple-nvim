@@ -52,7 +52,7 @@ Gotchas:
    cmux embeds Ghostty so `TERM_PROGRAM=ghostty`.
 4. The browser is disableable (`cmux disable-browser` / `browser-status`), so any
    integration needs a `vim.ui.open` fallback.
-5. The Claude sandbox blocks the unix socket (`Operation not permitted, errno 1`);
+5. The agent command sandbox blocks the unix socket (`Operation not permitted, errno 1`);
    run `cmux` probes with the sandbox disabled.
 
 Discoverability: `cmux --help`, `cmux docs browser`, `cmux browser --help`,

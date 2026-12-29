@@ -2,12 +2,12 @@
 type: memory
 title: "Sandbox hides live nvim sockets"
 kind: project
-description: "Inside Claude Code's Bash sandbox every nvim RPC socket answers E247 connection refused and ps/pgrep are blocked, so live nvims look stale; listening on a socket fails too. Probe sockets with the sandbox off."
+description: "Inside an agent's command sandbox every nvim RPC socket answers E247 connection refused and ps/pgrep are blocked, so live nvims look stale; listening on a socket fails too. Probe sockets with the sandbox off."
 ---
 
 # Sandbox hides live nvim sockets
 
-Inside Claude Code's Bash sandbox, `nvim --server <socket> --remote-expr` against
+Inside an agent's command sandbox, `nvim --server <socket> --remote-expr` against
 any nvim server socket fails with `E247: Failed to connect ... connection
 refused`, the same message a socket left behind by an exited nvim gives. `ps`
 and `pgrep` are blocked there too, so nothing in the sandbox can tell a live

@@ -2,9 +2,9 @@
 
 What coding agents have learned working on this config, one fact per file.
 Every session starts with this index (it is pinned in `tusk.toml`), so add a
-line here for each new memory. `CLAUDE.md` has the rules for writing one.
+line here for each new memory. `AGENTS.md` has the rules for writing one.
 
-- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e/test-lsp fail under Claude Code's sandbox (cache/parser/git writes); run with sandbox off. test-unit and test-containment pass inside it.
+- [[nvim-tests-need-sandbox-disabled|Nvim tests need sandbox disabled]] — make test-smoke/test-e2e/test-lsp fail under an agent's command sandbox (cache/parser/git writes); run with sandbox off. test-unit and test-containment pass inside it.
 - [[nvim-test-lsp-needs-mason-path|Nvim test-lsp needs mason PATH]] — plain make test-lsp self-skips as pending (exit 0); prepend ~/.local/share/nvim/mason/bin to PATH to exercise the real server.
 - [[nvim-pty-probe-for-blink|Nvim pty probe for blink]] — verify blink menus/snippets in a real TUI via Python pty + --listen/--remote-expr; needs a draining reader thread or RPC deadlocks; `[` trigger vs mini.pairs finding.
 - [[nvim-headless-no-insert-in-prompt|Nvim headless can't insert in prompt]] — headless e2e can't enter insert, and CursorMoved never fires in a script context (input is never drained); use nvim_exec_autocmds, or a PTY + --remote-send for real keys.

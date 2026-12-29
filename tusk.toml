@@ -1,9 +1,12 @@
 [workspace]
 name = "simple-nvim"
-# CLAUDE.md is already in every session's context, so indexing it again only
-# duplicates it. The rest are tool state, not notes.
+# AGENTS.md (and the CLAUDE.md pointer to it) are already in every session's
+# context, so indexing them again only duplicates them. The rest are tool
+# state, not notes.
 ignore = [
+    "AGENTS.md",
     "CLAUDE.md",
+    ".agents/",
     ".claude/",
     ".superpowers/",
     ".playwright-mcp/",
@@ -43,8 +46,8 @@ properties = [
 ]
 
 # Pages and memories name the source files they describe, in inline code or
-# links. The Claude Code plugin reminds the agent of those pages right after
-# it edits one of the files, and doctor warns when a named file is gone.
+# links. The tusk plugin reminds the agent of those pages right after it edits
+# one of the files, and doctor warns when a named file is gone.
 [edge-types.describes]
 description = "A page or memory names a file in the config"
 from        = ["note", "memory"]

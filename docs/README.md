@@ -1,7 +1,7 @@
 # Documentation
 
 Reference notes for this Neovim config. The config itself is described in the
-top-level `CLAUDE.md`; these documents cover the parts that are worth explaining
+top-level `AGENTS.md`; these documents cover the parts that are worth explaining
 beyond the code.
 
 ## Contents
